@@ -3,17 +3,42 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/theme/app_theme.dart';
+import 'presentation/screens/auth_screen.dart';
 import 'presentation/screens/history_screen.dart';
+import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/provider_vault_screen.dart';
 import 'presentation/screens/results_screen.dart';
+import 'presentation/screens/saved_collections_screen.dart';
 import 'presentation/screens/search_home_screen.dart';
+import 'presentation/screens/settings_screen.dart';
 import 'presentation/screens/shell_screen.dart';
+import 'presentation/screens/splash_screen.dart';
 import 'presentation/state/vault_controller.dart';
 
 final _routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
-    initialLocation: '/',
+    initialLocation: '/splash',
     routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/auth',
+        builder: (context, state) => const AuthScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/results',
+        builder: (context, state) => const ResultsScreen(),
+      ),
+      GoRoute(
+        path: '/providers',
+        builder: (context, state) => const ProviderVaultScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return ShellScreen(navigationShell: navigationShell);
@@ -30,14 +55,6 @@ final _routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/results',
-                builder: (context, state) => const ResultsScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
                 path: '/vault',
                 builder: (context, state) => const HistoryScreen(),
               ),
@@ -46,8 +63,16 @@ final _routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/providers',
-                builder: (context, state) => const ProviderVaultScreen(),
+                path: '/saved',
+                builder: (context, state) => const SavedCollectionsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/settings',
+                builder: (context, state) => const SettingsScreen(),
               ),
             ],
           ),
@@ -66,11 +91,11 @@ class IdrisApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
-      title: 'Idris',
+      title: 'IDRIS',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      themeMode: themeMode,
+      themeMode: themeMode == ThemeMode.system ? ThemeMode.light : themeMode,
       routerConfig: router,
     );
   }

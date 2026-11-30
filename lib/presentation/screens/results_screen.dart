@@ -20,41 +20,102 @@ class ResultsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final ws = ref.watch(searchControllerProvider);
     final ctrl = ref.read(searchControllerProvider.notifier);
     final session = ws.activeSession;
     final theme = Theme.of(context);
 
+    final bgColor = isDark ? const Color(0xFF0E0B1A) : AppColors.lightBackground;
+    final textPrimary = isDark ? Colors.white : AppColors.deepIndigo;
+    final textSecondary =
+        isDark ? const Color(0xFFB8AEE0) : AppColors.lightTextSecondary;
+    final cardColor = isDark ? const Color(0xFF1A1430) : Colors.white;
+    final borderColor =
+        isDark ? const Color(0xFF332859) : AppColors.lavenderBorder;
+    final accentPurple =
+        isDark ? const Color(0xFFA78BFA) : AppColors.royalPurple;
+
     if (session == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.troubleshoot_outlined,
-                size: 48,
-                color: AppColors.electricCobalt,
+      return Scaffold(
+        backgroundColor: bgColor,
+        appBar: AppBar(
+          backgroundColor: bgColor,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: textPrimary,
+              size: 20,
+            ),
+            onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+          ),
+          title: Text(
+            'Live Results',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: textPrimary,
+            ),
+          ),
+        ),
+        body: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isDark
+                  ? const [
+                      Color(0xFF0E0B1A),
+                      Color(0xFF16102B),
+                      Color(0xFF1F163D),
+                    ]
+                  : const [
+                      AppColors.lightBackground,
+                      Color(0xFFEDE7FF),
+                      Color(0xFFD5C5FF),
+                    ],
+            ),
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.troubleshoot_outlined,
+                    size: 52,
+                    color: accentPurple,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No Active Investigation Yet',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Start a search in OmniSearch or reopen any saved session from your Local Vault.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: textSecondary),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.royalPurple,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => context.go('/'),
+                    icon: const Icon(Icons.manage_search, size: 18),
+                    label: const Text('Go to OmniSearch'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                'No Active Investigation Yet',
-                style: theme.textTheme.titleLarge,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Start a search in OmniSearch or reopen any saved session from your Local Vault.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () => context.go('/'),
-                icon: const Icon(Icons.manage_search, size: 18),
-                label: const Text('Go to OmniSearch'),
-              ),
-            ],
+            ),
           ),
         ),
       );
@@ -69,225 +130,316 @@ class ResultsScreen extends ConsumerWidget {
       }
     }
 
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1020),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 36),
-          children: [
-            // Top Telemetry & Action Bar
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      session.request.displaySummary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 3),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${session.results.length} canonical hits · ${session.respondingEngineCount}/${session.activeEngineCount} engines · ${session.totalLatencyMs}ms',
-                          style: AppTypography.mono(
-                            fontSize: 11.5,
-                            color: AppColors.signalEmerald,
-                          ),
-                        ),
-                        if (session.fromCache) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.cyanInfo.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'pHash Cache Hit',
-                              style: AppTypography.mono(
-                                fontSize: 10.5,
-                                color: AppColors.cyanInfo,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+    return Scaffold(
+      backgroundColor: bgColor,
+      appBar: AppBar(
+        backgroundColor: bgColor,
+        elevation: 0,
+        leading: IconButton(
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: textPrimary,
+            size: 20,
+          ),
+          onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+        ),
+        title: Text(
+          'Live Results (${session.results.length})',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: textPrimary,
+          ),
+        ),
+      ),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: isDark
+                ? const [
+                    Color(0xFF0E0B1A),
+                    Color(0xFF16102B),
+                    Color(0xFF1F163D),
+                  ]
+                : const [
+                    AppColors.lightBackground,
+                    Color(0xFFEDE7FF),
+                    Color(0xFFD5C5FF),
                   ],
-                ),
+          ),
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1020),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 36),
+              children: [
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (session.fromCache)
-                      OutlinedButton.icon(
-                        onPressed: () => ctrl.executeSearch(bypassCache: true),
-                        icon: const Icon(Icons.refresh, size: 15),
-                        label: const Text('Live Re-run'),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        showModalBottomSheet<void>(
-                          context: context,
-                          isScrollControlled: true,
-                          builder: (_) => ArtifactInspectorSheet(
-                            request: session.request,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          session.request.displaySummary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: textPrimary,
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.biotech_outlined, size: 16),
-                      label: const Text('Forensic Drawer'),
-                    ),
-                    _PinBoardButton(session: session),
-                    PopupMenuButton<String>(
-                      tooltip: 'Export Dossier',
-                      onSelected: (fmt) async {
-                        final content = fmt == 'md'
-                            ? session.toMarkdownReport()
-                            : session.toPrettyJsonReport();
-                        await SharePlus.instance.share(
-                          ShareParams(
-                            text: content,
-                            subject:
-                                'Idris Report — ${session.request.displaySummary}',
-                          ),
-                        );
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(
-                          value: 'md',
-                          child: Text('Share Markdown Report (.md)'),
                         ),
-                        PopupMenuItem(
-                          value: 'json',
-                          child: Text('Share JSON Evidence (.json)'),
-                        ),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: theme.dividerColor),
-                        ),
-                        child: const Row(
+                        const SizedBox(height: 3),
+                        Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.ios_share, size: 15),
-                            SizedBox(width: 6),
-                            Text('Export'),
+                            Text(
+                              '${session.results.length} canonical hits · ${session.respondingEngineCount}/${session.activeEngineCount} engines · ${session.totalLatencyMs}ms',
+                              style: AppTypography.mono(
+                                fontSize: 11.5,
+                                color: AppColors.signalEmerald,
+                              ),
+                            ),
+                            if (session.fromCache) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.cyanInfo
+                                      .withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  'pHash Cache Hit',
+                                  style: AppTypography.mono(
+                                    fontSize: 10.5,
+                                    color: AppColors.cyanInfo,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
-                      ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (session.fromCache)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: cardColor,
+                              foregroundColor: textPrimary,
+                              side: BorderSide(color: borderColor),
+                            ),
+                            onPressed: () =>
+                                ctrl.executeSearch(bypassCache: true),
+                            icon: const Icon(Icons.refresh, size: 15),
+                            label: const Text('Live Re-run'),
+                          ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: cardColor,
+                            foregroundColor: textPrimary,
+                            side: BorderSide(color: borderColor),
+                          ),
+                          onPressed: () {
+                            showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              builder: (_) => ArtifactInspectorSheet(
+                                request: session.request,
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.biotech_outlined, size: 16),
+                          label: const Text('Forensic Drawer'),
+                        ),
+                        _PinBoardButton(
+                          session: session,
+                          cardColor: cardColor,
+                          borderColor: borderColor,
+                          textPrimary: textPrimary,
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Export Dossier',
+                          onSelected: (fmt) async {
+                            final content = fmt == 'md'
+                                ? session.toMarkdownReport()
+                                : session.toPrettyJsonReport();
+                            await SharePlus.instance.share(
+                              ShareParams(
+                                text: content,
+                                subject:
+                                    'Idris Report — ${session.request.displaySummary}',
+                              ),
+                            );
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'md',
+                              child: Text('Share Markdown Report (.md)'),
+                            ),
+                            PopupMenuItem(
+                              value: 'json',
+                              child: Text('Share JSON Evidence (.json)'),
+                            ),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cardColor,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.ios_share,
+                                  size: 15,
+                                  color: textPrimary,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Export',
+                                  style: TextStyle(color: textPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-
-            const SizedBox(height: 14),
-            LiveEngineRadar(
-              statuses: session.providerStatuses,
-              isSearching: ws.isSearching,
-            ),
-
-            const SizedBox(height: 14),
-
-            // One-Tap Web Handoff Bar
-            _WebHandoffBar(
-              session: session,
-              onEnsureImageUrl: ctrl.ensureRelayedImageUrlForHandoff,
-            ),
-
-            const SizedBox(height: 16),
-
-            // Smart Filter Tabs
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final tab in SmartResultTab.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(tab.label),
-                        selected: ws.selectedTab == tab,
-                        onSelected: (_) => ctrl.setResultTab(
-                          tab,
-                          engineId: contributingEngines.keys.firstOrNull,
+                const SizedBox(height: 14),
+                LiveEngineRadar(
+                  statuses: session.providerStatuses,
+                  isSearching: ws.isSearching,
+                ),
+                const SizedBox(height: 14),
+                _WebHandoffBar(
+                  session: session,
+                  cardColor: cardColor,
+                  borderColor: borderColor,
+                  textSecondary: textSecondary,
+                  onEnsureImageUrl: ctrl.ensureRelayedImageUrlForHandoff,
+                ),
+                const SizedBox(height: 16),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final tab in SmartResultTab.values)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(tab.label),
+                            selected: ws.selectedTab == tab,
+                            selectedColor: AppColors.royalPurple,
+                            backgroundColor: cardColor,
+                            labelStyle: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: ws.selectedTab == tab
+                                  ? Colors.white
+                                  : textPrimary,
+                            ),
+                            side: BorderSide(
+                              color: ws.selectedTab == tab
+                                  ? AppColors.royalPurple
+                                  : borderColor,
+                            ),
+                            onSelected: (_) => ctrl.setResultTab(
+                              tab,
+                              engineId: contributingEngines.keys.firstOrNull,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (ws.selectedTab == SmartResultTab.byEngine &&
+                    contributingEngines.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final entry in contributingEngines.entries)
+                        FilterChip(
+                          label: Text(entry.value),
+                          selected: ws.selectedEngineId == entry.key,
+                          selectedColor: AppColors.royalPurple,
+                          backgroundColor: cardColor,
+                          labelStyle: TextStyle(
+                            color: ws.selectedEngineId == entry.key
+                                ? Colors.white
+                                : textPrimary,
+                          ),
+                          side: BorderSide(color: borderColor),
+                          onSelected: (_) => ctrl.setResultTab(
+                            SmartResultTab.byEngine,
+                            engineId: entry.key,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
+                if (filtered.isEmpty)
+                  Card(
+                    color: cardColor,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: borderColor),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(22),
+                      child: Text(
+                        ws.isSearching
+                            ? 'Waiting for active search providers to stream matching results...'
+                            : 'No results match the selected filter tab.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: textSecondary,
                         ),
                       ),
                     ),
-                ],
-              ),
-            ),
-
-            if (ws.selectedTab == SmartResultTab.byEngine &&
-                contributingEngines.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final entry in contributingEngines.entries)
-                    FilterChip(
-                      label: Text(entry.value),
-                      selected: ws.selectedEngineId == entry.key,
-                      onSelected: (_) => ctrl.setResultTab(
-                        SmartResultTab.byEngine,
-                        engineId: entry.key,
-                      ),
+                  )
+                else ...[
+                  if (ws.selectedTab == SmartResultTab.allRanked) ...[
+                    ConsensusHeroCard(
+                      result: filtered.first,
+                      activeEngineTotal: session.activeEngineCount,
                     ),
+                    const SizedBox(height: 12),
+                    for (int i = 1; i < filtered.length; i++) ...[
+                      ResultCard(result: filtered[i], displayRank: i + 1),
+                      const SizedBox(height: 8),
+                    ],
+                  ] else
+                    for (int i = 0; i < filtered.length; i++) ...[
+                      ResultCard(result: filtered[i], displayRank: i + 1),
+                      const SizedBox(height: 8),
+                    ],
                 ],
-              ),
-            ],
-
-            const SizedBox(height: 14),
-
-            if (filtered.isEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: Text(
-                    ws.isSearching
-                        ? 'Waiting for active search providers to stream matching results...'
-                        : 'No results match the selected filter tab.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ),
-              )
-            else ...[
-              if (ws.selectedTab == SmartResultTab.allRanked) ...[
-                ConsensusHeroCard(
-                  result: filtered.first,
-                  activeEngineTotal: session.activeEngineCount,
-                ),
-                const SizedBox(height: 12),
-                for (int i = 1; i < filtered.length; i++) ...[
-                  ResultCard(result: filtered[i], displayRank: i + 1),
-                  const SizedBox(height: 8),
-                ],
-              ] else
-                for (int i = 0; i < filtered.length; i++) ...[
-                  ResultCard(result: filtered[i], displayRank: i + 1),
-                  const SizedBox(height: 8),
-                ],
-            ],
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -296,8 +448,16 @@ class ResultsScreen extends ConsumerWidget {
 
 class _PinBoardButton extends ConsumerWidget {
   final SearchSession session;
+  final Color cardColor;
+  final Color borderColor;
+  final Color textPrimary;
 
-  const _PinBoardButton({required this.session});
+  const _PinBoardButton({
+    required this.session,
+    required this.cardColor,
+    required this.borderColor,
+    required this.textPrimary,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -339,8 +499,9 @@ class _PinBoardButton extends ConsumerWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
+          color: cardColor,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Theme.of(context).dividerColor),
+          border: Border.all(color: borderColor),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -352,10 +513,13 @@ class _PinBoardButton extends ConsumerWidget {
               size: 16,
               color: session.pinnedCollection != null
                   ? AppColors.signalEmerald
-                  : null,
+                  : textPrimary,
             ),
             const SizedBox(width: 6),
-            Text(session.pinnedCollection ?? 'Pin'),
+            Text(
+              session.pinnedCollection ?? 'Pin',
+              style: TextStyle(color: textPrimary),
+            ),
           ],
         ),
       ),
@@ -365,10 +529,16 @@ class _PinBoardButton extends ConsumerWidget {
 
 class _WebHandoffBar extends StatelessWidget {
   final SearchSession session;
+  final Color cardColor;
+  final Color borderColor;
+  final Color textSecondary;
   final Future<String?> Function() onEnsureImageUrl;
 
   const _WebHandoffBar({
     required this.session,
+    required this.cardColor,
+    required this.borderColor,
+    required this.textSecondary,
     required this.onEnsureImageUrl,
   });
 
@@ -381,8 +551,9 @@ class _WebHandoffBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Theme.of(context).dividerColor),
+        color: cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
       ),
       child: Wrap(
         spacing: 8,
@@ -394,7 +565,7 @@ class _WebHandoffBar extends StatelessWidget {
             style: AppTypography.mono(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: AppColors.darkTextSecondary,
+              color: textSecondary,
             ),
           ),
           if (isVisual) ...[

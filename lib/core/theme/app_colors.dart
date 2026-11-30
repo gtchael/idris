@@ -1,31 +1,35 @@
 import 'package:flutter/material.dart';
 
-/// Adaptive color palette for Idris (Dark Default + Crisp Light Mode).
-/// Crafted for high-density multimodal research without neon/glassmorphism clutter.
 abstract final class AppColors {
-  // Dark Mode Palette (Default)
-  static const Color darkBackground = Color(0xFF0D0F12); // Deep Obsidian
-  static const Color darkSurface = Color(0xFF151921); // Elevated Slate Card
-  static const Color darkSurfaceElevated = Color(0xFF1C222D);
-  static const Color darkBorder = Color(0xFF232936); // Hairline Divider
-  static const Color darkTextPrimary = Color(0xFFF1F5F9);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
-  static const Color darkTextMuted = Color(0xFF64748B);
+  static const Color royalPurple = Color(0xFF6528E0);
+  static const Color electricPurple = Color(0xFF7B3FE4);
+  static const Color deepIndigo = Color(0xFF2B106B);
+  static const Color midIndigo = Color(0xFF4B1FA8);
+  static const Color softLavender = Color(0xFFF7F5FF);
+  static const Color lavenderCard = Color(0xFFEDE9FE);
+  static const Color lavenderBorder = Color(0xFFE2DCFA);
+  static const Color lavenderBottom = Color(0xFFD5C7FF);
 
-  // Light Mode Palette
-  static const Color lightBackground = Color(0xFFF8F9FB); // Warm Alabaster
-  static const Color lightSurface = Color(0xFFFFFFFF); // Pure White Card
-  static const Color lightSurfaceElevated = Color(0xFFF1F5F9);
-  static const Color lightBorder = Color(0xFFE2E8F0); // Crisp Slate Border
-  static const Color lightTextPrimary = Color(0xFF0F172A);
-  static const Color lightTextSecondary = Color(0xFF475569);
-  static const Color lightTextMuted = Color(0xFF94A3B8);
+  static const Color darkBackground = Color(0xFF130B29);
+  static const Color darkSurface = Color(0xFF1E133D);
+  static const Color darkSurfaceElevated = Color(0xFF2A1B54);
+  static const Color darkBorder = Color(0xFF3B2873);
+  static const Color darkTextPrimary = Color(0xFFF8FAFC);
+  static const Color darkTextSecondary = Color(0xFFC4B5FD);
+  static const Color darkTextMuted = Color(0xFF8B7EC8);
 
-  // Semantic Accents
-  static const Color electricCobalt = Color(0xFF3B82F6); // Primary Action
-  static const Color cobaltSoft = Color(0xFF1D4ED8);
-  static const Color signalEmerald = Color(0xFF10B981); // Multi-engine Consensus
-  static const Color warmAmber = Color(0xFFF59E0B); // Partial Clues / Warnings
-  static const Color crimson = Color(0xFFEF4444); // Errors / Timeouts
-  static const Color cyanInfo = Color(0xFF06B6D4); // Forensic / Metadata Tags
+  static const Color lightBackground = Color(0xFFF7F5FF);
+  static const Color lightSurface = Color(0xFFFFFFFF);
+  static const Color lightSurfaceElevated = Color(0xFFF1EDFF);
+  static const Color lightBorder = Color(0xFFE2DCFA);
+  static const Color lightTextPrimary = Color(0xFF1C1038);
+  static const Color lightTextSecondary = Color(0xFF5D4E8C);
+  static const Color lightTextMuted = Color(0xFF9B8EC7);
+
+  static const Color electricCobalt = electricPurple;
+  static const Color cobaltSoft = royalPurple;
+  static const Color signalEmerald = Color(0xFF10B981);
+  static const Color warmAmber = Color(0xFFF59E0B);
+  static const Color crimson = Color(0xFFEF4444);
+  static const Color cyanInfo = Color(0xFF8B5CF6);
 }
