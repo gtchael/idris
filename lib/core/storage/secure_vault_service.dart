@@ -1,0 +1,151 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// On-device encrypted API key vault (`flutter_secure_storage`) with automatic
+/// `--dart-define` compile-time fallback and local toggle persistence.
+class SecureVaultService {
+  final FlutterSecureStorage _secureStorage;
+
+  SecureVaultService({FlutterSecureStorage? secureStorage})
+      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+
+  static const String _keyPrefix = 'idris_api_key_';
+  static const String _enabledPrefix = 'idris_provider_enabled_';
+  static const String _relayEnabledKey = 'idris_ephemeral_image_relay_enabled';
+  static const String _imgbbKeyName = 'idris_api_key_imgbb';
+  static const String _themeModeKey = 'idris_theme_mode';
+
+  /// Compile-time `--dart-define` fallbacks for zero-touch developer testing.
+  static const Map<String, String> _dartDefineKeys = {
+    'openverse': String.fromEnvironment('OPENVERSE_TOKEN'),
+    'trace_moe': String.fromEnvironment('TRACE_MOE_API_KEY'),
+    'openalex': String.fromEnvironment('OPENALEX_EMAIL'),
+    'searxng': String.fromEnvironment('SEARXNG_BASE_URL'),
+    'serper': String.fromEnvironment('SERPER_API_KEY'),
+    'serpapi_lens': String.fromEnvironment('SERPAPI_KEY'),
+    'serpapi_yandex': String.fromEnvironment('SERPAPI_KEY'),
+    'tavily': String.fromEnvironment('TAVILY_API_KEY'),
+    'exa': String.fromEnvironment('EXA_API_KEY'),
+    'brave_search': String.fromEnvironment('BRAVE_API_KEY'),
+    'saucenao': String.fromEnvironment('SAUCENAO_API_KEY'),
+    'google_vision': String.fromEnvironment('GOOGLE_VISION_API_KEY'),
+    'semantic_scholar': String.fromEnvironment('SEMANTIC_SCHOLAR_API_KEY'),
+    'core_ac': String.fromEnvironment('CORE_API_KEY'),
+    'tmdb': String.fromEnvironment('TMDB_API_KEY'),
+    'audd': String.fromEnvironment('AUDD_API_KEY'),
+    'github_search': String.fromEnvironment('GITHUB_PAT'),
+    'firecrawl': String.fromEnvironment('FIRECRAWL_API_KEY'),
+    'gemini_planner': String.fromEnvironment('GEMINI_API_KEY'),
+    'imgbb': String.fromEnvironment('IMGBB_API_KEY'),
+  };
+
+  Future<String?> getApiKey(String providerId) async {
+    try {
+      final stored = await _secureStorage.read(key: '$_keyPrefix$providerId');
+      if (stored != null && stored.trim().isNotEmpty) {
+        return stored.trim();
+      }
+      // Share SerpApi key across Google Lens and Yandex if user pasted into either one
+      if (providerId == 'serpapi_lens') {
+        final alt = await _secureStorage.read(key: '${_keyPrefix}serpapi_yandex');
+        if (alt != null && alt.trim().isNotEmpty) return alt.trim();
+      } else if (providerId == 'serpapi_yandex') {
+        final alt = await _secureStorage.read(key: '${_keyPrefix}serpapi_lens');
+        if (alt != null && alt.trim().isNotEmpty) return alt.trim();
+      }
+    } catch (_) {}
+
+    final envVal = _dartDefineKeys[providerId];
+    if (envVal != null && envVal.trim().isNotEmpty) {
+      return envVal.trim();
+    }
+    return null;
+  }
+
+  Future<Map<String, String>> getAllApiKeys(Iterable<String> providerIds) async {
+    final result = <String, String>{};
+    for (final id in providerIds) {
+      final val = await getApiKey(id);
+      if (val != null && val.isNotEmpty) {
+        result[id] = val;
+      }
+    }
+    return result;
+  }
+
+  Future<void> setApiKey(String providerId, String? value) async {
+    final clean = value?.trim() ?? '';
+    try {
+      if (clean.isEmpty) {
+        await _secureStorage.delete(key: '$_keyPrefix$providerId');
+      } else {
+        await _secureStorage.write(key: '$_keyPrefix$providerId', value: clean);
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> getImgbbKey() async {
+    try {
+      final val = await _secureStorage.read(key: _imgbbKeyName);
+      if (val != null && val.trim().isNotEmpty) return val.trim();
+    } catch (_) {}
+    final env = _dartDefineKeys['imgbb'];
+    return (env != null && env.isNotEmpty) ? env : null;
+  }
+
+  Future<void> setImgbbKey(String? key) async {
+    try {
+      final clean = key?.trim() ?? '';
+      if (clean.isEmpty) {
+        await _secureStorage.delete(key: _imgbbKeyName);
+      } else {
+        await _secureStorage.write(key: _imgbbKeyName, value: clean);
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> isProviderEnabled(String providerId) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('$_enabledPrefix$providerId') ?? true;
+  }
+
+  Future<Map<String, bool>> getAllEnabledStates(
+    Iterable<String> providerIds,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = <String, bool>{};
+    for (final id in providerIds) {
+      map[id] = prefs.getBool('$_enabledPrefix$id') ?? true;
+    }
+    return map;
+  }
+
+  Future<void> setProviderEnabled(String providerId, bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('$_enabledPrefix$providerId', enabled);
+  }
+
+  Future<bool> isEphemeralRelayEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_relayEnabledKey) ?? true;
+  }
+
+  Future<void> setEphemeralRelayEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_relayEnabledKey, enabled);
+  }
+
+  Future<ThemeMode> getThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.getString(_themeModeKey);
+    if (name == 'light') return ThemeMode.light;
+    if (name == 'system') return ThemeMode.system;
+    return ThemeMode.dark;
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themeModeKey, mode.name);
+  }
+}
