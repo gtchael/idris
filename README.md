@@ -13,3 +13,15 @@ Idris is a privacy-first, zero-login multimodal reverse search and natural-langu
   - **Exact Text / OSINT:** URL Wayback CDX history, code snippet detection, and scholarly/book identifier resolution.
 - **29 Integrated Search Engines & Planners:** 14 keyless zero-setup engines active immediately on first launch + 15 free-tier API engines unlockable inside the in-app **Provider Vault** (or via `--dart-define`).
 - **Consensus Fusion Engine:** URL & DOI canonicalization, Reciprocal Rank Fusion (RRF), cross-engine consensus boosts, spam/mirror domain demotion, and BM25 + Jaccard clue-verification explanations.
+
+## Local Provider API Keys (`dart_defines.json`)
+To pre-load free-tier provider API keys without committing secrets to Git:
+
+1. Copy `dart_defines.example.json` to `dart_defines.json` (gitignored).
+2. Fill in your provider keys in `dart_defines.json`.
+3. Run or build with `--dart-define-from-file`:
+   ```bash
+   flutter run --dart-define-from-file=dart_defines.json
+   flutter build apk --dart-define-from-file=dart_defines.json
+   ```
+Keys entered in the in-app **Provider Vault** override compile-time defaults.
