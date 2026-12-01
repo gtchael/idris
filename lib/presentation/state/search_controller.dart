@@ -33,6 +33,7 @@ enum SmartResultTab {
 class SearchWorkspaceState {
   final SearchModality modality;
   final SearchDepth depth;
+  final bool useAgent;
   final String rawQuery;
   final ExtractedArtifact artifact;
   final bool isPreprocessing;
@@ -46,6 +47,7 @@ class SearchWorkspaceState {
   const SearchWorkspaceState({
     this.modality = SearchModality.description,
     this.depth = SearchDepth.deepDive,
+    this.useAgent = true,
     this.rawQuery = '',
     this.artifact = const ExtractedArtifact(),
     this.isPreprocessing = false,
@@ -104,6 +106,7 @@ class SearchWorkspaceState {
   SearchWorkspaceState copyWith({
     SearchModality? modality,
     SearchDepth? depth,
+    bool? useAgent,
     String? rawQuery,
     ExtractedArtifact? artifact,
     bool clearArtifact = false,
@@ -120,6 +123,7 @@ class SearchWorkspaceState {
     return SearchWorkspaceState(
       modality: modality ?? this.modality,
       depth: depth ?? this.depth,
+      useAgent: useAgent ?? this.useAgent,
       rawQuery: rawQuery ?? this.rawQuery,
       artifact: clearArtifact
           ? const ExtractedArtifact()
@@ -158,6 +162,23 @@ class SearchController extends Notifier<SearchWorkspaceState> {
 
   void setDepth(SearchDepth depth) {
     state = state.copyWith(depth: depth);
+  }
+
+  void setUseAgent(bool enabled) {
+    state = state.copyWith(useAgent: enabled);
+  }
+
+  Future<bool> runAgentFollowUp(String query) async {
+    state = state.copyWith(
+      modality: SearchModality.description,
+      rawQuery: query,
+      useAgent: true,
+      artifact: state.artifact.hasAnyAttachment
+          ? state.artifact
+          : const ExtractedArtifact(),
+      clearStatusBanner: true,
+    );
+    return executeSearch(bypassCache: true);
   }
 
   void setRawQuery(String query) {
@@ -413,6 +434,7 @@ class SearchController extends Notifier<SearchWorkspaceState> {
       rawQuery: state.rawQuery,
       artifact: state.artifact,
       createdAt: DateTime.now(),
+      useAgent: state.useAgent,
     );
 
     state = state.copyWith(
@@ -463,6 +485,7 @@ class SearchController extends Notifier<SearchWorkspaceState> {
     state = state.copyWith(
       modality: session.request.modality,
       depth: session.request.depth,
+      useAgent: session.request.useAgent,
       rawQuery: session.request.rawQuery,
       artifact: session.request.artifact,
       activeSession: session,

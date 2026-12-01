@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'agent_report.dart';
+
 /// Single extracted video keyframe for visual inspection & batch reverse search.
 class VideoKeyframe {
   final int index;
@@ -179,10 +181,10 @@ class TextOsintMetadata {
   }
 }
 
-/// Structured output from the Describe-to-Find Query Deconstructor
+/// Structured output from the Describe-to-Find Query Deconstructor & Search Agent
 /// (produced either via Gemini AI Studio or the offline pure-Dart heuristic NLP planner).
 class DescriptionSearchPlan {
-  final String detectedIntent; // movie_tv, music_audio, paper_pdf, visual_meme, anime_art, code_repo, product, general_memory
+  final String detectedIntent; // movie_tv, music_audio, paper_pdf, visual_meme, anime_art, code_repo, product, game, book, general_memory
   final bool usedAiPlanner;
   final String plannerEngine;
   final List<String> exactDorkQueries;
@@ -190,6 +192,10 @@ class DescriptionSearchPlan {
   final List<String> clueTokens;
   final List<String> targetSubreddits;
   final List<String> extractedYears;
+  final String? interpretedMeaning;
+  final List<String> candidateNames;
+  final List<String> verificationQueries;
+  final List<AgentCandidateHypothesis> candidates;
 
   const DescriptionSearchPlan({
     required this.detectedIntent,
@@ -200,6 +206,10 @@ class DescriptionSearchPlan {
     required this.clueTokens,
     this.targetSubreddits = const [],
     this.extractedYears = const [],
+    this.interpretedMeaning,
+    this.candidateNames = const [],
+    this.verificationQueries = const [],
+    this.candidates = const [],
   });
 
   String get intentDisplayLabel {
@@ -218,6 +228,10 @@ class DescriptionSearchPlan {
         return 'Software / Code Repo';
       case 'product':
         return 'Physical Object / Product';
+      case 'game':
+        return 'Video Game';
+      case 'book':
+        return 'Book / Literature';
       default:
         return 'General Memory Detective';
     }
@@ -232,6 +246,10 @@ class DescriptionSearchPlan {
         'clueTokens': clueTokens,
         'targetSubreddits': targetSubreddits,
         'extractedYears': extractedYears,
+        'interpretedMeaning': interpretedMeaning,
+        'candidateNames': candidateNames,
+        'verificationQueries': verificationQueries,
+        'candidates': candidates.map((c) => c.toJson()).toList(),
       };
 
   factory DescriptionSearchPlan.fromJson(Map<String, dynamic> json) {
@@ -248,6 +266,18 @@ class DescriptionSearchPlan {
           List<String>.from(json['targetSubreddits'] as List? ?? const []),
       extractedYears:
           List<String>.from(json['extractedYears'] as List? ?? const []),
+      interpretedMeaning: json['interpretedMeaning'] as String?,
+      candidateNames:
+          List<String>.from(json['candidateNames'] as List? ?? const []),
+      verificationQueries:
+          List<String>.from(json['verificationQueries'] as List? ?? const []),
+      candidates: (json['candidates'] as List? ?? const [])
+          .map(
+            (e) => AgentCandidateHypothesis.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(),
     );
   }
 }

@@ -79,6 +79,17 @@ class ArtifactInspectorSheet extends StatelessWidget {
                   'Detected Intent',
                   a.searchPlan!.intentDisplayLabel,
                 ),
+                if (a.searchPlan!.interpretedMeaning != null &&
+                    a.searchPlan!.interpretedMeaning!.isNotEmpty)
+                  _MonoKeyValueRow(
+                    'Understood Meaning',
+                    a.searchPlan!.interpretedMeaning!,
+                  ),
+                if (a.searchPlan!.candidateNames.isNotEmpty)
+                  _MonoKeyValueRow(
+                    'Agent Candidates',
+                    a.searchPlan!.candidateNames.join(', '),
+                  ),
                 _MonoKeyValueRow(
                   'Semantic Query',
                   a.searchPlan!.semanticQuery,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'agent_report.dart';
 import 'fused_result.dart';
 import 'provider_status.dart';
 import 'search_request.dart';
@@ -10,6 +11,7 @@ class SearchSession {
   final SearchRequest request;
   final List<FusedResult> results;
   final Map<String, ProviderRunStatus> providerStatuses;
+  final AgentReport? agentReport;
   final bool isComplete;
   final bool fromCache;
   final int totalLatencyMs;
@@ -21,6 +23,7 @@ class SearchSession {
     required this.request,
     required this.results,
     required this.providerStatuses,
+    this.agentReport,
     this.isComplete = false,
     this.fromCache = false,
     this.totalLatencyMs = 0,
@@ -52,6 +55,7 @@ class SearchSession {
     SearchRequest? request,
     List<FusedResult>? results,
     Map<String, ProviderRunStatus>? providerStatuses,
+    AgentReport? agentReport,
     bool? isComplete,
     bool? fromCache,
     int? totalLatencyMs,
@@ -63,6 +67,7 @@ class SearchSession {
       request: request ?? this.request,
       results: results ?? this.results,
       providerStatuses: providerStatuses ?? this.providerStatuses,
+      agentReport: agentReport ?? this.agentReport,
       isComplete: isComplete ?? this.isComplete,
       fromCache: fromCache ?? this.fromCache,
       totalLatencyMs: totalLatencyMs ?? this.totalLatencyMs,
@@ -80,6 +85,7 @@ class SearchSession {
         'providerStatuses': providerStatuses.map(
           (k, v) => MapEntry(k, v.toJson()),
         ),
+        'agentReport': agentReport?.toJson(),
         'isComplete': isComplete,
         'fromCache': fromCache,
         'totalLatencyMs': totalLatencyMs,
@@ -104,6 +110,11 @@ class SearchSession {
           ProviderRunStatus.fromJson(Map<String, dynamic>.from(v as Map)),
         ),
       ),
+      agentReport: json['agentReport'] != null
+          ? AgentReport.fromJson(
+              Map<String, dynamic>.from(json['agentReport'] as Map),
+            )
+          : null,
       isComplete: (json['isComplete'] as bool?) ?? true,
       fromCache: (json['fromCache'] as bool?) ?? false,
       totalLatencyMs: (json['totalLatencyMs'] as int?) ?? 0,
@@ -135,6 +146,21 @@ class SearchSession {
     buf.writeln(
       '- **Engines Queried:** $respondingEngineCount/$activeEngineCount responded (${totalLatencyMs}ms)',
     );
+    if (agentReport != null) {
+      buf.writeln();
+      buf.writeln('## Detective Agent Synthesis (${agentReport!.agentEngine})');
+      buf.writeln('- **Understood Intent:** ${agentReport!.understoodIntent}');
+      if (agentReport!.directAnswer != null &&
+          agentReport!.directAnswer!.isNotEmpty) {
+        buf.writeln(
+          '- **Agent Verdict:** ${agentReport!.directAnswer} (${(agentReport!.answerConfidence * 100).round()}% confidence)',
+        );
+      }
+      if (agentReport!.answerExplanation != null &&
+          agentReport!.answerExplanation!.isNotEmpty) {
+        buf.writeln('- **Reasoning:** ${agentReport!.answerExplanation}');
+      }
+    }
     buf.writeln();
     buf.writeln('## Ranked Consensus Matches (${results.length})');
     buf.writeln();

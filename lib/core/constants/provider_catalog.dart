@@ -329,8 +329,8 @@ abstract final class ProviderCatalog {
     // =========================================================================
     ProviderCatalogEntry(
       id: 'gemini_planner',
-      name: 'Google Gemini AI Studio (Planner)',
-      subtitle: 'Powers AI Describe-to-Find query deconstruction & clue verification',
+      name: 'Google Gemini AI Studio (Detective Agent)',
+      subtitle: 'Powers full Reverse-Search Detective Agent: intent understanding, candidate hypotheses, Round 2 pivots & verdict synthesis',
       group: ProviderTierGroup.freeTierKeyed,
       requiresKey: true,
       envVarName: 'GEMINI_API_KEY',
@@ -338,7 +338,7 @@ abstract final class ProviderCatalog {
       signupUrl: 'https://aistudio.google.com/app/apikey',
       keyHint: 'AIzaSy...',
       setupInstructions:
-          'Sign in to Google AI Studio -> click "Create API key" -> paste key here to upgrade Describe-to-Find from offline NLP to Gemini structured reasoning.',
+          'Sign in to Google AI Studio -> click "Create API key" -> paste key here to unlock full Gemini Detective Agent reasoning, candidate guessing, and evidence verification.',
       modalities: [
         SearchModality.description,
       ],

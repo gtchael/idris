@@ -10,6 +10,7 @@ import '../../domain/models/search_modality.dart';
 import '../../domain/models/search_session.dart';
 import '../state/history_controller.dart';
 import '../state/search_controller.dart';
+import '../widgets/agent_verdict_card.dart';
 import '../widgets/artifact_inspector_sheet.dart';
 import '../widgets/consensus_hero_card.dart';
 import '../widgets/live_engine_radar.dart';
@@ -327,6 +328,13 @@ class ResultsScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (session.agentReport != null) ...[
+                  const SizedBox(height: 14),
+                  AgentVerdictCard(
+                    report: session.agentReport!,
+                    onRunFollowUp: ctrl.runAgentFollowUp,
+                  ),
+                ],
                 const SizedBox(height: 14),
                 LiveEngineRadar(
                   statuses: session.providerStatuses,

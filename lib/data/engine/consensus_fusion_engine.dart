@@ -49,6 +49,7 @@ class ConsensusFusionEngine {
     required List<ProviderResult> rawHits,
     required SearchRequest request,
     Map<String, double> providerWeights = const {},
+    List<String> agentVerifiedUrls = const [],
   }) {
     if (rawHits.isEmpty) return const [];
 
@@ -170,10 +171,21 @@ class ConsensusFusionEngine {
       documents: candidateTexts,
     );
 
+    final candidateNames = (request.artifact.searchPlan?.candidateNames ?? const [])
+        .map((n) => n.trim().toLowerCase())
+        .where((n) => n.length >= 2)
+        .toList();
+
+    final verifiedRankByUrl = <String, int>{};
+    for (int idx = 0; idx < agentVerifiedUrls.length; idx++) {
+      verifiedRankByUrl[agentVerifiedUrls[idx]] = idx;
+    }
+
     final fused = <FusedResult>[];
     for (int i = 0; i < clusters.length; i++) {
       final c = clusters[i];
       final candidateText = candidateTexts[i];
+      final lowerTitle = c.title.toLowerCase();
       final bm25 = bm25Scores[i];
       final jaccard = cluePool.isEmpty
           ? 0.0
@@ -187,16 +199,27 @@ class ConsensusFusionEngine {
         candidateText: candidateText,
       );
 
+      final matchesAgentCandidate = candidateNames.any(
+        (cand) => lowerTitle.contains(cand),
+      );
+      final agentVerifiedIdx = verifiedRankByUrl[c.canonicalUrl];
+      final isAgentVerified = agentVerifiedIdx != null;
+
       final consensusCount = c.providerIds.length;
       final consensusMultiplier =
           consensusCount > 1 ? (1.0 + 0.35 * (consensusCount - 1)) : 1.0;
 
       // Normalize RRF baseline (~0.016 per top-1 hit) onto ~0..1 scale
       final scaledRrf = (c.rrfScore * 38.0).clamp(0.0, 2.5);
+      final agentBoost = isAgentVerified
+          ? (0.95 - (agentVerifiedIdx * 0.12)).clamp(0.35, 0.95)
+          : (matchesAgentCandidate ? 0.32 : 0.0);
+
       double combinedScore = scaledRrf * consensusMultiplier +
           (clueOverlap * 0.45) +
           (c.maxProviderConfidence * 0.55) +
-          (c.exactIdMatch ? 0.65 : 0.0);
+          (c.exactIdMatch ? 0.65 : 0.0) +
+          agentBoost;
 
       final isSpam = SpamDomains.isSpamOrMirrorDomain(c.domain);
       if (isSpam) {
@@ -209,11 +232,16 @@ class ConsensusFusionEngine {
           ((consensusCount - 1) * 14.0) +
           (clueOverlap * 22.0) +
           (c.maxProviderConfidence * 30.0) +
-          (c.exactIdMatch ? 18.0 : 0.0);
+          (c.exactIdMatch ? 18.0 : 0.0) +
+          (isAgentVerified ? 18.0 : (matchesAgentCandidate ? 8.0 : 0.0));
       if (isSpam) confidence *= 0.45;
       confidence = confidence.clamp(12.0, 99.0);
 
       final explanations = <String>[
+        if (isAgentVerified)
+          'Verified by Idris Detective Agent (#${agentVerifiedIdx + 1} semantic match to your description).',
+        if (!isAgentVerified && matchesAgentCandidate)
+          'Matches a candidate title hypothesized by the Search Agent.',
         if (consensusCount > 1)
           'Cross-verified independently by $consensusCount engines (${c.providerNames.join(', ')}).',
         if (consensusCount == 1)

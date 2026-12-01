@@ -48,7 +48,9 @@ class MusicBrainzProvider implements SearchProvider {
       return const [];
     }
 
-    final query = request.primaryQuery;
+    final query = request.candidateQueries.isNotEmpty
+        ? request.candidateQueries.first
+        : request.primaryQuery;
     if (query.isEmpty || query.startsWith('http')) return const [];
 
     final resp = await _client.dio.get<dynamic>(

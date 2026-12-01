@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../core/utils/text_similarity.dart';
+import '../../domain/models/agent_report.dart';
 import '../../domain/models/extracted_artifact.dart';
 import '../providers/keyed/gemini_planner_provider.dart';
 
@@ -101,6 +102,38 @@ class DescriptionPlannerService {
       'waifu',
       'sensei',
     },
+    'game': {
+      'game',
+      'videogame',
+      'rpg',
+      'indie',
+      'steam',
+      'nintendo',
+      'playstation',
+      'xbox',
+      'pixel',
+      'boss',
+      'level',
+      'quest',
+      'platformer',
+      'roguelike',
+      'multiplayer',
+      'player',
+    },
+    'book': {
+      'book',
+      'novel',
+      'story',
+      'author',
+      'chapter',
+      'fantasy',
+      'protagonist',
+      'fiction',
+      'nonfiction',
+      'trilogy',
+      'sequel',
+      'published',
+    },
     'code_repo': {
       'github',
       'repo',
@@ -154,11 +187,25 @@ class DescriptionPlannerService {
     },
   };
 
-  /// Deconstructs [rawDescription] into multi-angle queries and clue tokens.
+  /// Conversational filler phrases stripped before building crisp search queries.
+  static final List<RegExp> _conversationalWrappers = [
+    RegExp(
+      r"^(hey|hi|please|help me|i'?m trying to find|trying to find|looking for|can you find|what'?s that|what is that|whats that|there'?s this|there was this|i remember|do you know)\s+",
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\b(you know|kind of like|sort of like|something like|or something|i think|if i remember correctly|trying to remember|whats it called|what is it called)\b',
+      caseSensitive: false,
+    ),
+  ];
+
+  /// Deconstructs [rawDescription] into multi-angle queries, candidate leads,
+  /// and clue tokens.
   Future<DescriptionSearchPlan> buildPlan(
     String rawDescription, {
     String? geminiApiKey,
     bool geminiEnabled = true,
+    String? extraContext,
     CancelToken? cancelToken,
   }) async {
     final clean = rawDescription.trim();
@@ -179,9 +226,13 @@ class DescriptionPlannerService {
       final aiPlan = await _geminiPlanner.generateSearchPlan(
         clean,
         apiKey: geminiApiKey,
+        extraContext: extraContext,
         cancelToken: cancelToken,
       );
-      if (aiPlan != null && aiPlan.exactDorkQueries.isNotEmpty) {
+      if (aiPlan != null &&
+          (aiPlan.exactDorkQueries.isNotEmpty ||
+              aiPlan.verificationQueries.isNotEmpty ||
+              aiPlan.candidateNames.isNotEmpty)) {
         return aiPlan;
       }
     }
@@ -191,8 +242,15 @@ class DescriptionPlannerService {
 
   /// Zero-config pure-Dart NLP query deconstructor that ALWAYS works offline/keyless.
   DescriptionSearchPlan buildOfflineHeuristicPlan(String rawDescription) {
-    final lower = rawDescription.toLowerCase();
-    final tokens = TextSimilarity.tokenize(rawDescription, removeStopWords: true);
+    var normalized = rawDescription.trim();
+    for (final pattern in _conversationalWrappers) {
+      normalized = normalized.replaceAll(pattern, ' ');
+    }
+    normalized = normalized.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final analysisInput = normalized.isNotEmpty ? normalized : rawDescription;
+
+    final lower = analysisInput.toLowerCase();
+    final tokens = TextSimilarity.tokenize(analysisInput, removeStopWords: true);
 
     // 1. Score intents
     String bestIntent = 'general_memory';
@@ -214,7 +272,7 @@ class DescriptionPlannerService {
       }
     });
 
-    // 2. Extract years & decades (e.g. "early 2010s", "1990s", "90s", "2014")
+    // 2. Extract years & decades (e.g. "early 2010s", "1990s", "2014")
     final years = <String>{};
     for (final m in RegExp(r'\b(19\d{2}|20\d{2})\b').allMatches(rawDescription)) {
       years.add(m.group(1)!);
@@ -251,7 +309,9 @@ class DescriptionPlannerService {
         .map((m) => m.group(1)!.trim())
         .toList();
 
-    final capitalizedEntities = RegExp(r'\b([A-Z][a-zA-Z0-9\-]{1,25}(?:\s+[A-Z][a-zA-Z0-9\-]{1,25})*)\b')
+    final capitalizedEntities = RegExp(
+      r'\b([A-Z][a-zA-Z0-9\-]{1,25}(?:\s+[A-Z][a-zA-Z0-9\-]{1,25})*)\b',
+    )
         .allMatches(rawDescription)
         .map((m) => m.group(1)!.trim())
         .where(
@@ -270,6 +330,7 @@ class DescriptionPlannerService {
       'paper',
       'pdf',
       'book',
+      'game',
       'article',
       'website',
       'page',
@@ -285,6 +346,9 @@ class DescriptionPlannerService {
       'where',
       'whose',
       'about',
+      'basically',
+      'trying',
+      'thing',
     };
 
     final coreClues = <String>[
@@ -315,27 +379,31 @@ class DescriptionPlannerService {
       'music_audio' => ['NameThatSong', 'tipofmytongue', 'Music'],
       'paper_pdf' => ['AskScience', 'Scholar', 'HelpMeFind'],
       'anime_art' => ['anime', 'tipofmytongue', 'WhatAWeeb'],
+      'game' => ['tipofmyjoystick', 'tipofmytongue', 'gaming'],
+      'book' => ['whatsthatbook', 'tipofmytongue', 'books'],
       'code_repo' => ['opensource', 'commandline', 'programming'],
       'product' => ['whatisthisthing', 'HelpMeFind'],
       'visual_meme' => ['HelpMeFind', 'MemeTemplatesOfficial', 'tipofmytongue'],
       _ => ['tipofmytongue', 'HelpMeFind', 'whatisthisthing'],
     };
 
-    // 6. Generate precision dork & multi-angle queries
+    // 6. Generate precision dork & verification queries
     final dorks = <String>[];
+    final verificationQueries = <String>[];
     switch (bestIntent) {
       case 'movie_tv':
-        dorks.add(
-          'movie $conciseCore ${decadeHint ?? (years.isNotEmpty ? years.first : '')}'
-              .trim(),
-        );
+        final yearOrDecade =
+            decadeHint ?? (years.isNotEmpty ? years.first : '');
+        dorks.add('movie $conciseCore $yearOrDecade'.trim());
         dorks.add('site:reddit.com/r/tipofmytongue movie $conciseCore');
         dorks.add('site:imdb.com OR site:wikipedia.org film plot $conciseCore');
+        verificationQueries.add('$conciseCore film plot $yearOrDecade'.trim());
         break;
       case 'music_audio':
         dorks.add('song music video $conciseCore');
         dorks.add('site:reddit.com/r/NameThatSong $conciseCore');
         dorks.add('site:reddit.com/r/tipofmytongue song $conciseCore');
+        verificationQueries.add('$conciseCore song lyrics music video');
         break;
       case 'paper_pdf':
         dorks.add('filetype:pdf $conciseCore');
@@ -344,25 +412,44 @@ class DescriptionPlannerService {
               .trim(),
         );
         dorks.add('site:arxiv.org OR site:edu $conciseCore');
+        verificationQueries.add('$conciseCore research paper pdf');
         break;
       case 'anime_art':
         dorks.add('anime scene $conciseCore');
         dorks.add('site:myanimelist.net OR site:anilist.co $conciseCore');
         dorks.add('site:reddit.com/r/tipofmytongue anime $conciseCore');
+        verificationQueries.add('$conciseCore anime character plot');
+        break;
+      case 'game':
+        dorks.add('video game $conciseCore');
+        dorks.add('site:reddit.com/r/tipofmyjoystick $conciseCore');
+        dorks.add('site:wikipedia.org video game $conciseCore');
+        verificationQueries.add('$conciseCore indie game plot');
+        break;
+      case 'book':
+        dorks.add('novel book $conciseCore');
+        dorks.add('site:reddit.com/r/whatsthatbook $conciseCore');
+        dorks.add('site:goodreads.com OR site:wikipedia.org book $conciseCore');
+        verificationQueries.add('$conciseCore book novel plot');
         break;
       case 'code_repo':
         dorks.add('site:github.com $conciseCore');
         dorks.add('open source repository $conciseCore');
+        verificationQueries.add('$conciseCore github open source');
         break;
       case 'product':
         dorks.add('site:reddit.com/r/whatisthisthing $conciseCore');
         dorks.add('site:reddit.com/r/HelpMeFind $conciseCore');
         dorks.add('$conciseCore product identify');
+        verificationQueries.add('$conciseCore what is this object');
         break;
       default:
         dorks.add(conciseCore.isNotEmpty ? conciseCore : rawDescription);
         dorks.add('site:reddit.com/r/tipofmytongue $conciseCore');
         dorks.add('site:reddit.com/r/HelpMeFind $conciseCore');
+        verificationQueries.add(
+          conciseCore.isNotEmpty ? conciseCore : rawDescription,
+        );
     }
 
     if (quotedPhrases.isNotEmpty) {
@@ -370,6 +457,22 @@ class DescriptionPlannerService {
     }
 
     final semanticQuery = conciseCore.isNotEmpty ? conciseCore : rawDescription;
+    final candidateHints = <String>[
+      ...quotedPhrases,
+      ...capitalizedEntities.where((e) => e.length >= 3),
+    ].take(3).toList();
+
+    final intentSummary = switch (bestIntent) {
+      'movie_tv' => 'Looking for a film or TV show matching: $conciseCore',
+      'music_audio' => 'Looking for a song or music video matching: $conciseCore',
+      'paper_pdf' => 'Looking for a scholarly paper or PDF about: $conciseCore',
+      'anime_art' => 'Looking for an anime or artwork matching: $conciseCore',
+      'game' => 'Looking for a video game matching: $conciseCore',
+      'book' => 'Looking for a book or story matching: $conciseCore',
+      'code_repo' => 'Looking for a software project/repo matching: $conciseCore',
+      'product' => 'Identifying an object or product matching: $conciseCore',
+      _ => 'Investigating memory clues: $conciseCore',
+    };
 
     return DescriptionSearchPlan(
       detectedIntent: bestIntent,
@@ -380,6 +483,18 @@ class DescriptionPlannerService {
       clueTokens: dedupedClues.take(14).toList(),
       targetSubreddits: subreddits,
       extractedYears: years.toList(),
+      interpretedMeaning: intentSummary,
+      candidateNames: candidateHints,
+      verificationQueries: verificationQueries,
+      candidates: [
+        for (final c in candidateHints)
+          AgentCandidateHypothesis(
+            name: c,
+            kind: 'Extracted Entity',
+            rationale: 'Proper noun or quoted clue extracted from description',
+            confidence: 0.45,
+          ),
+      ],
     );
   }
 }

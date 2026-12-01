@@ -43,62 +43,72 @@ class TmdbProvider implements SearchProvider {
     CancelToken? cancelToken,
   }) async {
     final key = apiKey?.trim() ?? '';
-    final query = request.primaryQuery;
-    if (key.isEmpty || query.isEmpty) return const [];
+    final queries = <String>[
+      ...request.candidateQueries.take(3),
+      if (request.candidateQueries.isEmpty) request.primaryQuery,
+    ].where((q) => q.trim().isNotEmpty).toSet().toList();
+    if (key.isEmpty || queries.isEmpty) return const [];
 
     final isBearer = key.length > 45;
-    final resp = await _client.dio.get<dynamic>(
-      'https://api.themoviedb.org/3/search/multi',
-      queryParameters: {
-        'query': query,
-        'include_adult': 'false',
-        if (!isBearer) 'api_key': key,
-      },
-      options: isBearer
-          ? Options(headers: {'Authorization': 'Bearer $key'})
-          : null,
-      cancelToken: cancelToken,
-    );
-
-    final map = resp.data is Map
-        ? Map<String, dynamic>.from(resp.data as Map)
-        : jsonDecode(resp.data.toString()) as Map<String, dynamic>;
-    final list = map['results'] as List? ?? const [];
     final results = <ProviderResult>[];
+    final seenUrls = <String>{};
 
-    for (int i = 0; i < list.length && i < 8; i++) {
-      final item = Map<String, dynamic>.from(list[i] as Map);
-      final mediaType = item['media_type']?.toString() ?? 'movie';
-      if (mediaType != 'movie' && mediaType != 'tv') continue;
-
-      final itemId = item['id'];
-      final title = ((item['title'] ?? item['name']) as String? ?? '').trim();
-      if (itemId == null || title.isEmpty) continue;
-
-      final date =
-          ((item['release_date'] ?? item['first_air_date']) as String? ?? '');
-      final year = date.isNotEmpty ? date.split('-').first : null;
-      final overview = (item['overview'] as String? ?? '').trim();
-      final poster = item['poster_path'] as String?;
-      final rating = (item['vote_average'] as num?)?.toStringAsFixed(1);
-
-      results.add(
-        ProviderResult(
-          providerId: id,
-          providerName: name,
-          title: '$title${year != null ? ' ($year)' : ''} · ${mediaType.toUpperCase()}',
-          url: 'https://www.themoviedb.org/$mediaType/$itemId',
-          thumbnailUrl:
-              poster != null ? 'https://image.tmdb.org/t/p/w342$poster' : null,
-          snippet: [
-            if (rating != null && rating != '0.0') 'TMDB ★ $rating',
-            if (overview.isNotEmpty) overview,
-          ].join(' — '),
-          category: ResultCategory.visualMedia,
-          rank: results.length + 1,
-          publishedDate: date.isEmpty ? null : date,
-        ),
+    for (final query in queries) {
+      final resp = await _client.dio.get<dynamic>(
+        'https://api.themoviedb.org/3/search/multi',
+        queryParameters: {
+          'query': query,
+          'include_adult': 'false',
+          if (!isBearer) 'api_key': key,
+        },
+        options: isBearer
+            ? Options(headers: {'Authorization': 'Bearer $key'})
+            : null,
+        cancelToken: cancelToken,
       );
+
+      final map = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : jsonDecode(resp.data.toString()) as Map<String, dynamic>;
+      final list = map['results'] as List? ?? const [];
+
+      for (int i = 0; i < list.length && i < 6; i++) {
+        final item = Map<String, dynamic>.from(list[i] as Map);
+        final mediaType = item['media_type']?.toString() ?? 'movie';
+        if (mediaType != 'movie' && mediaType != 'tv') continue;
+
+        final itemId = item['id'];
+        final title = ((item['title'] ?? item['name']) as String? ?? '').trim();
+        if (itemId == null || title.isEmpty) continue;
+
+        final url = 'https://www.themoviedb.org/$mediaType/$itemId';
+        if (!seenUrls.add(url)) continue;
+
+        final date =
+            ((item['release_date'] ?? item['first_air_date']) as String? ?? '');
+        final year = date.isNotEmpty ? date.split('-').first : null;
+        final overview = (item['overview'] as String? ?? '').trim();
+        final poster = item['poster_path'] as String?;
+        final rating = (item['vote_average'] as num?)?.toStringAsFixed(1);
+
+        results.add(
+          ProviderResult(
+            providerId: id,
+            providerName: name,
+            title: '$title${year != null ? ' ($year)' : ''} · ${mediaType.toUpperCase()}',
+            url: url,
+            thumbnailUrl:
+                poster != null ? 'https://image.tmdb.org/t/p/w342$poster' : null,
+            snippet: [
+              if (rating != null && rating != '0.0') 'TMDB ★ $rating',
+              if (overview.isNotEmpty) overview,
+            ].join(' — '),
+            category: ResultCategory.visualMedia,
+            rank: results.length + 1,
+            publishedDate: date.isEmpty ? null : date,
+          ),
+        );
+      }
     }
 
     return results;

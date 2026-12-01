@@ -50,7 +50,9 @@ class OpenLibraryProvider implements SearchProvider {
 
     final query = isbns.isNotEmpty
         ? 'isbn:${isbns.first}'
-        : request.primaryQuery;
+        : (request.candidateQueries.isNotEmpty
+            ? request.candidateQueries.first
+            : request.primaryQuery);
     if (query.isEmpty || query.startsWith('http')) return const [];
 
     final resp = await _client.dio.get<dynamic>(

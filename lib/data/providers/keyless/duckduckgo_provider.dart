@@ -118,8 +118,8 @@ class DuckDuckGoProvider implements SearchProvider {
     // 2. Lightweight HTML SERP parser on native platforms
     if (!kIsWeb) {
       final queriesToRun = request.depth == SearchDepth.deepDive
-          ? request.expandedQueries.take(2).toList()
-          : [query];
+          ? request.expandedQueries.take(3).toList()
+          : request.expandedQueries.take(2).toList();
 
       for (final q in queriesToRun) {
         try {

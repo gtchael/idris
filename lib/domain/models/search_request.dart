@@ -11,6 +11,7 @@ class SearchRequest {
   final String rawQuery;
   final ExtractedArtifact artifact;
   final DateTime createdAt;
+  final bool useAgent;
 
   const SearchRequest({
     required this.id,
@@ -19,6 +20,7 @@ class SearchRequest {
     required this.rawQuery,
     this.artifact = const ExtractedArtifact(),
     required this.createdAt,
+    this.useAgent = true,
   });
 
   SearchRequest copyWith({
@@ -26,6 +28,7 @@ class SearchRequest {
     SearchDepth? depth,
     String? rawQuery,
     ExtractedArtifact? artifact,
+    bool? useAgent,
   }) {
     return SearchRequest(
       id: id,
@@ -34,6 +37,7 @@ class SearchRequest {
       rawQuery: rawQuery ?? this.rawQuery,
       artifact: artifact ?? this.artifact,
       createdAt: createdAt,
+      useAgent: useAgent ?? this.useAgent,
     );
   }
 
@@ -71,18 +75,34 @@ class SearchRequest {
     return trimmed;
   }
 
+  /// Candidate entity names/titles hypothesized by the Search Agent.
+  List<String> get candidateQueries {
+    final names = artifact.searchPlan?.candidateNames ?? const [];
+    final deduped = <String>[];
+    final seen = <String>{};
+    for (final name in names) {
+      final clean = name.trim();
+      if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
+        deduped.add(clean);
+      }
+    }
+    return deduped;
+  }
+
   /// Ordered list of expanded search queries for multi-angle Deep Dive fan-out.
   List<String> get expandedQueries {
     final queries = <String>[];
-    if (rawQuery.trim().isNotEmpty) {
-      queries.add(rawQuery.trim());
-    }
     final plan = artifact.searchPlan;
     if (plan != null) {
+      queries.addAll(plan.candidateNames.where((q) => q.trim().isNotEmpty));
+      queries.addAll(plan.verificationQueries.where((q) => q.trim().isNotEmpty));
       if (plan.semanticQuery.trim().isNotEmpty) {
         queries.add(plan.semanticQuery.trim());
       }
       queries.addAll(plan.exactDorkQueries.where((q) => q.trim().isNotEmpty));
+    }
+    if (rawQuery.trim().isNotEmpty) {
+      queries.add(rawQuery.trim());
     }
     final doc = artifact.documentMetadata;
     if (doc != null) {
@@ -177,6 +197,7 @@ class SearchRequest {
         'rawQuery': rawQuery,
         'artifact': artifact.toJson(),
         'createdAt': createdAt.toIso8601String(),
+        'useAgent': useAgent,
       };
 
   factory SearchRequest.fromJson(Map<String, dynamic> json) {
@@ -198,6 +219,7 @@ class SearchRequest {
           : const ExtractedArtifact(),
       createdAt: DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
           DateTime.now(),
+      useAgent: (json['useAgent'] as bool?) ?? true,
     );
   }
 }

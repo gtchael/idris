@@ -7,6 +7,8 @@ import '../../core/network/image_relay_service.dart';
 import '../../core/storage/local_history_db.dart';
 import '../../core/storage/secure_vault_service.dart';
 import '../../domain/interfaces/search_provider.dart';
+import '../../domain/models/agent_report.dart';
+import '../../domain/models/extracted_artifact.dart';
 import '../../domain/models/provider_result.dart';
 import '../../domain/models/provider_status.dart';
 import '../../domain/models/search_modality.dart';
@@ -16,14 +18,16 @@ import '../preprocessors/description_planner_service.dart';
 import '../preprocessors/text_preprocessor.dart';
 import '../providers/provider_registry.dart';
 import 'consensus_fusion_engine.dart';
+import 'search_agent_engine.dart';
 
 /// Concurrent multimodal fan-out orchestrator with bounded parallelism,
-/// per-provider 8s circuit-breaker timeouts, pHash SQLite cache lookup,
-/// and progressive real-time `Stream<SearchSession>` emission.
+/// multi-step Reverse-Search Detective Agent loop, per-provider 8s timeouts,
+/// pHash SQLite cache lookup, and progressive real-time `Stream<SearchSession>`.
 class SearchOrchestrator {
   final ProviderRegistry registry;
   final ConsensusFusionEngine fusionEngine;
   final DescriptionPlannerService descriptionPlanner;
+  final SearchAgentEngine agentEngine;
   final TextPreprocessor textPreprocessor;
   final ImageRelayService imageRelay;
   final SecureVaultService vault;
@@ -33,11 +37,25 @@ class SearchOrchestrator {
     required this.registry,
     required this.fusionEngine,
     required this.descriptionPlanner,
+    SearchAgentEngine? agentEngine,
     required this.textPreprocessor,
     required this.imageRelay,
     required this.vault,
     required this.historyDb,
-  });
+  }) : agentEngine = agentEngine ?? SearchAgentEngine(registry.geminiPlanner);
+
+  static const Set<String> _roundTwoEligibleProviderIds = {
+    'wikipedia',
+    'duckduckgo',
+    'reddit',
+    'tavily',
+    'exa',
+    'serper',
+    'brave_search',
+    'tmdb',
+    'open_library',
+    'musicbrainz',
+  };
 
   Stream<SearchSession> executeSearch(
     SearchRequest initialRequest, {
@@ -71,23 +89,78 @@ class SearchOrchestrator {
     final relayEnabled = await vault.isEphemeralRelayEnabled();
     final imgbbKey = await vault.getImgbbKey();
 
+    final geminiKey = apiKeys['gemini_planner'];
+    final geminiEnabled = enabledStates['gemini_planner'] ?? true;
+    final hasGeminiKey =
+        geminiEnabled && geminiKey != null && geminiKey.trim().isNotEmpty;
+
+    final trimmedQuery = request.rawQuery.trim();
+    final looksLikeIdentifierOrUrl = trimmedQuery.startsWith('http://') ||
+        trimmedQuery.startsWith('https://') ||
+        RegExp(r'^10\.\d{4,9}/\S+$').hasMatch(trimmedQuery);
+    final shouldRunAgent = request.useAgent &&
+        trimmedQuery.isNotEmpty &&
+        !looksLikeIdentifierOrUrl &&
+        (request.modality == SearchModality.description ||
+            trimmedQuery.split(RegExp(r'\s+')).length >= 4);
+
+    AgentReport? agentReport;
+    if (shouldRunAgent) {
+      agentReport = agentEngine.createInitialThinkingReport(
+        rawQuery: trimmedQuery,
+        willUseGemini: hasGeminiKey,
+      );
+      yield SearchSession(
+        id: request.id,
+        request: request,
+        results: const [],
+        providerStatuses: const {},
+        agentReport: agentReport,
+        isComplete: false,
+        totalLatencyMs: totalWatch.elapsedMilliseconds,
+        createdAt: request.createdAt,
+      );
+    }
+
     // 2. Pre-search query deconstruction / OSINT enrichment
-    if (request.modality == SearchModality.description &&
-        request.artifact.searchPlan == null &&
-        request.rawQuery.trim().isNotEmpty) {
+    if (shouldRunAgent && request.artifact.searchPlan == null) {
+      final planWatch = Stopwatch()..start();
       final plan = await descriptionPlanner.buildPlan(
-        request.rawQuery,
-        geminiApiKey: apiKeys['gemini_planner'],
-        geminiEnabled: enabledStates['gemini_planner'] ?? true,
+        trimmedQuery,
+        geminiApiKey: geminiKey,
+        geminiEnabled: geminiEnabled,
+        extraContext: SearchAgentEngine.buildExtraContext(request),
+        cancelToken: cancelToken,
+      );
+      planWatch.stop();
+      request = request.copyWith(
+        artifact: request.artifact.copyWith(searchPlan: plan),
+      );
+      if (agentReport != null) {
+        agentReport = agentEngine.applyPlan(
+          current: agentReport,
+          plan: plan,
+          durationMs: planWatch.elapsedMilliseconds,
+        );
+      }
+    } else if (request.modality == SearchModality.description &&
+        request.artifact.searchPlan == null &&
+        trimmedQuery.isNotEmpty) {
+      final plan = await descriptionPlanner.buildPlan(
+        trimmedQuery,
+        geminiApiKey: geminiKey,
+        geminiEnabled: geminiEnabled,
         cancelToken: cancelToken,
       );
       request = request.copyWith(
         artifact: request.artifact.copyWith(searchPlan: plan),
       );
-    } else if (request.modality == SearchModality.exactText &&
+    }
+
+    if (request.modality == SearchModality.exactText &&
         request.artifact.textOsint == null &&
-        request.rawQuery.trim().isNotEmpty) {
-      final osint = textPreprocessor.analyzeText(request.rawQuery);
+        trimmedQuery.isNotEmpty) {
+      final osint = textPreprocessor.analyzeText(trimmedQuery);
       request = request.copyWith(
         artifact: request.artifact.copyWith(textOsint: osint.textOsint),
       );
@@ -190,6 +263,7 @@ class SearchOrchestrator {
       request: request,
       results: const [],
       providerStatuses: Map<String, ProviderRunStatus>.from(statuses),
+      agentReport: agentReport,
       isComplete: false,
       totalLatencyMs: totalWatch.elapsedMilliseconds,
       createdAt: request.createdAt,
@@ -198,7 +272,17 @@ class SearchOrchestrator {
 
     if (selectedProviders.isEmpty) {
       totalWatch.stop();
+      if (agentReport != null) {
+        agentReport = agentReport.copyWith(
+          isThinking: false,
+          directAnswer: 'No search engines active for this modality',
+          answerExplanation:
+              'Enable at least one search engine in the Provider Vault.',
+          clearStatusMessage: true,
+        );
+      }
       final doneEmpty = currentSession.copyWith(
+        agentReport: agentReport,
         isComplete: true,
         totalLatencyMs: totalWatch.elapsedMilliseconds,
       );
@@ -206,18 +290,224 @@ class SearchOrchestrator {
       return;
     }
 
-    // 5. Concurrent fan-out with progressive streaming fusion updates
+    // 5. Round 1 concurrent fan-out with progressive streaming fusion updates
     final accumulatedHits = <ProviderResult>[];
+    await for (final snapshot in _runConcurrentFanOut(
+      providers: selectedProviders,
+      request: request,
+      apiKeys: apiKeys,
+      weights: weights,
+      statuses: statuses,
+      accumulatedHits: accumulatedHits,
+      agentReport: agentReport,
+      totalWatch: totalWatch,
+      markCompleteWhenDone: !shouldRunAgent,
+      cancelToken: cancelToken,
+    )) {
+      currentSession = snapshot;
+      yield currentSession;
+    }
+
+    int totalRounds = 1;
+    final plan = request.artifact.searchPlan;
+    final allCandidates = <AgentCandidateHypothesis>[
+      ...?plan?.candidates,
+    ];
+
+    // 6. Agent Adaptive Round 2 (observe Round 1 hits -> pivot & verify if helpful)
+    if (shouldRunAgent &&
+        agentReport != null &&
+        plan != null &&
+        !(cancelToken?.isCancelled ?? false)) {
+      agentReport = agentReport.copyWith(
+        statusMessage: 'Inspecting Round 1 evidence for potential pivots…',
+      );
+      currentSession = currentSession.copyWith(agentReport: agentReport);
+      yield currentSession;
+
+      final refineWatch = Stopwatch()..start();
+      final refinement = await agentEngine.planAdaptiveRound2(
+        request: request,
+        plan: plan,
+        roundOneResults: currentSession.results,
+        geminiApiKey: geminiKey,
+        geminiEnabled: geminiEnabled,
+        cancelToken: cancelToken,
+      );
+      refineWatch.stop();
+
+      if (refinement != null &&
+          refinement.needsRefinement &&
+          refinement.pivotedQueries.isNotEmpty) {
+        final round2Providers = selectedProviders
+            .where((p) => _roundTwoEligibleProviderIds.contains(p.id))
+            .take(5)
+            .toList();
+
+        if (round2Providers.isNotEmpty) {
+          totalRounds = 2;
+          final existingNames =
+              allCandidates.map((c) => c.name.toLowerCase()).toSet();
+          for (final nc in refinement.newCandidates) {
+            if (existingNames.add(nc.name.toLowerCase())) {
+              allCandidates.add(nc);
+            }
+          }
+
+          final updatedSteps = [
+            ...agentReport.traceSteps,
+            AgentTraceStep(
+              stage: 'refining',
+              title: 'Refined search angle (Round 2)',
+              detail: refinement.reason.isNotEmpty
+                  ? refinement.reason
+                  : 'Running targeted verification queries on discovered leads.',
+              queries: refinement.pivotedQueries,
+              durationMs: refineWatch.elapsedMilliseconds,
+            ),
+          ];
+
+          agentReport = agentReport.copyWith(
+            candidates: allCandidates,
+            traceSteps: updatedSteps,
+            totalRounds: 2,
+            statusMessage:
+                'Running Round 2 verification on ${refinement.pivotedQueries.first}…',
+          );
+
+          final pivotedCandidateNames = <String>{
+            ...refinement.newCandidates.map((c) => c.name),
+            ...refinement.pivotedQueries,
+          }.toList();
+
+          final round2Plan = DescriptionSearchPlan(
+            detectedIntent: plan.detectedIntent,
+            usedAiPlanner: plan.usedAiPlanner,
+            plannerEngine: plan.plannerEngine,
+            exactDorkQueries: refinement.pivotedQueries,
+            semanticQuery: refinement.pivotedQueries.first,
+            clueTokens: plan.clueTokens,
+            targetSubreddits: plan.targetSubreddits,
+            extractedYears: plan.extractedYears,
+            interpretedMeaning: plan.interpretedMeaning,
+            candidateNames: pivotedCandidateNames,
+            verificationQueries: refinement.pivotedQueries,
+            candidates: allCandidates,
+          );
+
+          final round2Request = request.copyWith(
+            artifact: request.artifact.copyWith(searchPlan: round2Plan),
+          );
+
+          for (final p in round2Providers) {
+            statuses[p.id] = ProviderRunStatus(
+              providerId: p.id,
+              providerName: p.name,
+              state: EngineRunState.querying,
+              hitCount: statuses[p.id]?.hitCount ?? 0,
+              latencyMs: statuses[p.id]?.latencyMs ?? 0,
+              requiresKey: p.requiresApiKey,
+            );
+          }
+
+          currentSession = currentSession.copyWith(
+            agentReport: agentReport,
+            providerStatuses: Map<String, ProviderRunStatus>.from(statuses),
+          );
+          yield currentSession;
+
+          await for (final snapshot in _runConcurrentFanOut(
+            providers: round2Providers,
+            request: round2Request,
+            apiKeys: apiKeys,
+            weights: weights,
+            statuses: statuses,
+            accumulatedHits: accumulatedHits,
+            agentReport: agentReport,
+            totalWatch: totalWatch,
+            timeoutSeconds: 6,
+            markCompleteWhenDone: false,
+            cancelToken: cancelToken,
+          )) {
+            currentSession = snapshot;
+            yield currentSession;
+          }
+        }
+      }
+
+      // 7. Final Agent Verification & Synthesis
+      if (!(cancelToken?.isCancelled ?? false)) {
+        agentReport = agentReport.copyWith(
+          statusMessage: 'Verifying matches & synthesizing Detective Verdict…',
+        );
+        currentSession = currentSession.copyWith(agentReport: agentReport);
+        yield currentSession;
+
+        agentReport = await agentEngine.finalizeReport(
+          current: agentReport,
+          request: request,
+          plan: plan,
+          allCandidates: allCandidates,
+          fusedResults: currentSession.results,
+          totalRounds: totalRounds,
+          geminiApiKey: geminiKey,
+          geminiEnabled: geminiEnabled,
+          cancelToken: cancelToken,
+        );
+
+        final reRanked = fusionEngine.fuseAndRank(
+          rawHits: accumulatedHits,
+          request: request,
+          providerWeights: weights,
+          agentVerifiedUrls: agentReport.agentVerifiedUrls,
+        );
+
+        currentSession = currentSession.copyWith(
+          results: reRanked,
+          agentReport: agentReport,
+        );
+      } else {
+        agentReport = agentReport.copyWith(
+          isThinking: false,
+          clearStatusMessage: true,
+        );
+        currentSession = currentSession.copyWith(agentReport: agentReport);
+      }
+    }
+
+    totalWatch.stop();
+    final finalSession = currentSession.copyWith(
+      isComplete: true,
+      totalLatencyMs: totalWatch.elapsedMilliseconds,
+    );
+    await historyDb.saveSession(finalSession);
+    yield finalSession;
+  }
+
+  Stream<SearchSession> _runConcurrentFanOut({
+    required List<SearchProvider> providers,
+    required SearchRequest request,
+    required Map<String, String> apiKeys,
+    required Map<String, double> weights,
+    required Map<String, ProviderRunStatus> statuses,
+    required List<ProviderResult> accumulatedHits,
+    required AgentReport? agentReport,
+    required Stopwatch totalWatch,
+    int timeoutSeconds = 8,
+    required bool markCompleteWhenDone,
+    CancelToken? cancelToken,
+  }) {
     final controller = StreamController<SearchSession>();
     int completedCount = 0;
     const int maxConcurrent = 8;
     int nextIndex = 0;
 
     Future<void> launchNext() async {
-      while (nextIndex < selectedProviders.length) {
+      while (nextIndex < providers.length) {
         if (cancelToken?.isCancelled ?? false) break;
-        final provider = selectedProviders[nextIndex++];
+        final provider = providers[nextIndex++];
         final sw = Stopwatch()..start();
+        final prevHitCount = statuses[provider.id]?.hitCount ?? 0;
 
         try {
           final hits = await provider
@@ -226,17 +516,18 @@ class SearchOrchestrator {
                 apiKey: apiKeys[provider.id],
                 cancelToken: cancelToken,
               )
-              .timeout(const Duration(seconds: 8));
+              .timeout(Duration(seconds: timeoutSeconds));
           sw.stop();
 
           accumulatedHits.addAll(hits);
+          final totalProviderHits = prevHitCount + hits.length;
           statuses[provider.id] = ProviderRunStatus(
             providerId: provider.id,
             providerName: provider.name,
-            state: hits.isEmpty
+            state: totalProviderHits == 0
                 ? EngineRunState.empty
                 : EngineRunState.completed,
-            hitCount: hits.length,
+            hitCount: totalProviderHits,
             latencyMs: sw.elapsedMilliseconds,
             requiresKey: provider.requiresApiKey,
           );
@@ -245,9 +536,12 @@ class SearchOrchestrator {
           statuses[provider.id] = ProviderRunStatus(
             providerId: provider.id,
             providerName: provider.name,
-            state: EngineRunState.timeout,
+            state: prevHitCount > 0
+                ? EngineRunState.completed
+                : EngineRunState.timeout,
+            hitCount: prevHitCount,
             latencyMs: sw.elapsedMilliseconds,
-            errorMessage: 'Timed out after 8s',
+            errorMessage: 'Timed out after ${timeoutSeconds}s',
             requiresKey: provider.requiresApiKey,
           );
         } catch (err) {
@@ -256,11 +550,14 @@ class SearchOrchestrator {
           statuses[provider.id] = ProviderRunStatus(
             providerId: provider.id,
             providerName: provider.name,
-            state: mapped.isTimeout
-                ? EngineRunState.timeout
-                : (mapped.isRateLimit
-                    ? EngineRunState.rateLimited
-                    : EngineRunState.error),
+            state: prevHitCount > 0
+                ? EngineRunState.completed
+                : (mapped.isTimeout
+                    ? EngineRunState.timeout
+                    : (mapped.isRateLimit
+                        ? EngineRunState.rateLimited
+                        : EngineRunState.error)),
+            hitCount: prevHitCount,
             latencyMs: sw.elapsedMilliseconds,
             errorMessage: mapped.message,
             requiresKey: provider.requiresApiKey,
@@ -274,30 +571,30 @@ class SearchOrchestrator {
           providerWeights: weights,
         );
 
-        final isAllDone = completedCount >= selectedProviders.length;
-        currentSession = SearchSession(
+        final isAllDone =
+            markCompleteWhenDone && completedCount >= providers.length;
+        final snapshot = SearchSession(
           id: request.id,
           request: request,
           results: fusedNow,
           providerStatuses: Map<String, ProviderRunStatus>.from(statuses),
+          agentReport: agentReport,
           isComplete: isAllDone,
           totalLatencyMs: totalWatch.elapsedMilliseconds,
           createdAt: request.createdAt,
         );
 
         if (!controller.isClosed) {
-          controller.add(currentSession);
+          controller.add(snapshot);
         }
       }
     }
 
-    final workerCount = selectedProviders.length < maxConcurrent
-        ? selectedProviders.length
-        : maxConcurrent;
+    final workerCount =
+        providers.length < maxConcurrent ? providers.length : maxConcurrent;
     unawaited(
       Future.wait(List.generate(workerCount, (_) => launchNext())).whenComplete(
         () async {
-          totalWatch.stop();
           if (!controller.isClosed) {
             await controller.close();
           }
@@ -305,15 +602,6 @@ class SearchOrchestrator {
       ),
     );
 
-    await for (final snapshot in controller.stream) {
-      yield snapshot;
-    }
-
-    final finalSession = currentSession.copyWith(
-      isComplete: true,
-      totalLatencyMs: totalWatch.elapsedMilliseconds,
-    );
-    await historyDb.saveSession(finalSession);
-    yield finalSession;
+    return controller.stream;
   }
 }

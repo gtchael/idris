@@ -8,6 +8,7 @@ import '../../domain/models/search_modality.dart';
 import '../state/history_controller.dart';
 import '../state/search_controller.dart';
 import '../state/vault_controller.dart';
+import '../widgets/agent_verdict_card.dart';
 import '../widgets/consensus_hero_card.dart';
 import '../widgets/keyframe_picker_modal.dart';
 import '../widgets/live_engine_radar.dart';
@@ -458,6 +459,16 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                               ctrl.pickAudioFile();
                             },
                           ),
+                          _mediaChip(
+                            icon: Icons.psychology_rounded,
+                            label: ws.useAgent ? 'AI Agent ON' : 'AI Agent OFF',
+                            active: ws.useAgent,
+                            chipBg: chipBg,
+                            borderColor: borderColor,
+                            textPrimary: textPrimary,
+                            accentPurple: accentPurple,
+                            onTap: () => ctrl.setUseAgent(!ws.useAgent),
+                          ),
                         ],
                       ),
                     ],
@@ -888,7 +899,14 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
               ),
             ],
             if (session != null) ...[
-              const SizedBox(height: 18),
+              if (session.agentReport != null) ...[
+                const SizedBox(height: 16),
+                AgentVerdictCard(
+                  report: session.agentReport!,
+                  onRunFollowUp: ctrl.runAgentFollowUp,
+                ),
+              ],
+              const SizedBox(height: 16),
               LiveEngineRadar(
                 statuses: session.providerStatuses,
                 isSearching: ws.isSearching,

@@ -7,6 +7,7 @@ import '../../core/network/image_relay_service.dart';
 import '../../core/storage/local_history_db.dart';
 import '../../core/storage/secure_vault_service.dart';
 import '../../data/engine/consensus_fusion_engine.dart';
+import '../../data/engine/search_agent_engine.dart';
 import '../../data/engine/search_orchestrator.dart';
 import '../../data/preprocessors/audio_preprocessor.dart';
 import '../../data/preprocessors/description_planner_service.dart';
@@ -68,11 +69,18 @@ final consensusFusionEngineProvider = Provider<ConsensusFusionEngine>(
   (ref) => ConsensusFusionEngine(),
 );
 
+final searchAgentEngineProvider = Provider<SearchAgentEngine>(
+  (ref) => SearchAgentEngine(
+    ref.watch(providerRegistryProvider).geminiPlanner,
+  ),
+);
+
 final searchOrchestratorProvider = Provider<SearchOrchestrator>(
   (ref) => SearchOrchestrator(
     registry: ref.watch(providerRegistryProvider),
     fusionEngine: ref.watch(consensusFusionEngineProvider),
     descriptionPlanner: ref.watch(descriptionPlannerProvider),
+    agentEngine: ref.watch(searchAgentEngineProvider),
     textPreprocessor: ref.watch(textPreprocessorProvider),
     imageRelay: ref.watch(imageRelayServiceProvider),
     vault: ref.watch(secureVaultServiceProvider),
