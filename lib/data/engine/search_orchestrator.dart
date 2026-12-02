@@ -50,12 +50,27 @@ class SearchOrchestrator {
     'reddit',
     'tavily',
     'exa',
-    'serper',
     'brave_search',
     'tmdb',
     'open_library',
     'musicbrainz',
   };
+
+  static const Set<String> _visualPrimaryProviderIds = {
+    'serpapi_lens',
+    'serpapi_reverse_image',
+    'serpapi_yandex',
+    'google_vision',
+    'trace_moe',
+    'wikimedia_commons',
+  };
+
+  static const List<String> _visualStageTwoVerifierIds = [
+    'tmdb',
+    'wikipedia',
+    'tavily',
+    'brave_search',
+  ];
 
   Stream<SearchSession> executeSearch(
     SearchRequest initialRequest, {
@@ -74,7 +89,10 @@ class SearchOrchestrator {
         phash,
         initialRequest.modality,
       );
-      if (cached != null && cached.results.isNotEmpty) {
+      if (cached != null &&
+          cached.results.isNotEmpty &&
+          (!initialRequest.useAgent ||
+              (cached.agentReport?.usedAiAgent ?? false))) {
         yield cached;
         return;
       }
@@ -94,18 +112,40 @@ class SearchOrchestrator {
     final hasGeminiKey =
         geminiEnabled && geminiKey != null && geminiKey.trim().isNotEmpty;
 
+    final isVisualSearch = (request.modality == SearchModality.image ||
+            request.modality == SearchModality.video) &&
+        (request.effectiveImageBytes != null ||
+            request.effectiveImageUrl != null);
+    final shouldRunVisualAgent = request.useAgent && isVisualSearch;
+
     final trimmedQuery = request.rawQuery.trim();
     final looksLikeIdentifierOrUrl = trimmedQuery.startsWith('http://') ||
         trimmedQuery.startsWith('https://') ||
         RegExp(r'^10\.\d{4,9}/\S+$').hasMatch(trimmedQuery);
-    final shouldRunAgent = request.useAgent &&
+    final shouldRunAgent = !shouldRunVisualAgent &&
+        request.useAgent &&
         trimmedQuery.isNotEmpty &&
         !looksLikeIdentifierOrUrl &&
         (request.modality == SearchModality.description ||
             trimmedQuery.split(RegExp(r'\s+')).length >= 4);
 
     AgentReport? agentReport;
-    if (shouldRunAgent) {
+    if (shouldRunVisualAgent) {
+      agentReport = agentEngine.createInitialVisualThinkingReport(
+        rawQuery: trimmedQuery,
+        willUseGemini: hasGeminiKey,
+      );
+      yield SearchSession(
+        id: request.id,
+        request: request,
+        results: const [],
+        providerStatuses: const {},
+        agentReport: agentReport,
+        isComplete: false,
+        totalLatencyMs: totalWatch.elapsedMilliseconds,
+        createdAt: request.createdAt,
+      );
+    } else if (shouldRunAgent) {
       agentReport = agentEngine.createInitialThinkingReport(
         rawQuery: trimmedQuery,
         willUseGemini: hasGeminiKey,
@@ -174,6 +214,8 @@ class SearchOrchestrator {
         relayEnabled &&
         (((enabledStates['serpapi_lens'] ?? true) &&
                 (apiKeys['serpapi_lens']?.isNotEmpty ?? false)) ||
+            ((enabledStates['serpapi_reverse_image'] ?? true) &&
+                (apiKeys['serpapi_reverse_image']?.isNotEmpty ?? false)) ||
             ((enabledStates['serpapi_yandex'] ?? true) &&
                 (apiKeys['serpapi_yandex']?.isNotEmpty ?? false)));
 
@@ -231,15 +273,28 @@ class SearchOrchestrator {
       runnableProviders.add(provider);
     }
 
+    // For pure visual searches, prioritize pixel/URL reverse-image engines first
+    // (TMDB & text engines run in Stage 2 once the subject/title is identified)
+    if (isVisualSearch) {
+      runnableProviders.sort((a, b) {
+        final aVis = _visualPrimaryProviderIds.contains(a.id) ? 0 : 1;
+        final bVis = _visualPrimaryProviderIds.contains(b.id) ? 0 : 1;
+        return aVis.compareTo(bVis);
+      });
+    }
+
     // Apply Fast Sweep cap (top 6 fastest active providers) vs Deep Dive (all active)
     List<SearchProvider> selectedProviders = runnableProviders;
     if (request.depth == SearchDepth.fastSweep &&
         runnableProviders.length > 6) {
-      final fastEligible =
-          runnableProviders.where((p) => p.supportsFastSweep).toList();
+      final fastEligible = isVisualSearch
+          ? runnableProviders
+              .where((p) => _visualPrimaryProviderIds.contains(p.id))
+              .toList()
+          : runnableProviders.where((p) => p.supportsFastSweep).toList();
       selectedProviders = (fastEligible.length >= 6
               ? fastEligible
-              : runnableProviders)
+              : [...fastEligible, ...runnableProviders.where((p) => !fastEligible.contains(p))])
           .take(6)
           .toList();
     }
@@ -301,11 +356,136 @@ class SearchOrchestrator {
       accumulatedHits: accumulatedHits,
       agentReport: agentReport,
       totalWatch: totalWatch,
-      markCompleteWhenDone: !shouldRunAgent,
+      timeoutSeconds: isVisualSearch ? 15 : 8,
+      markCompleteWhenDone: !shouldRunAgent && !shouldRunVisualAgent,
       cancelToken: cancelToken,
     )) {
       currentSession = snapshot;
       yield currentSession;
+    }
+
+    // 5b. Grounded Visual Detective Stage 2:
+    // Cross-check image pixels + Stage 1 reverse-image hits with Gemini Vision,
+    // then verify identified movies/shows/entities against TMDB + Wikipedia + Web.
+    if (shouldRunVisualAgent &&
+        agentReport != null &&
+        !(cancelToken?.isCancelled ?? false)) {
+      agentReport = agentReport.copyWith(
+        statusMessage: hasGeminiKey
+            ? 'Stage 2: Cross-checking image & web evidence with Gemini Vision…'
+            : 'Stage 2: Extracting visual consensus entities…',
+      );
+      currentSession = currentSession.copyWith(agentReport: agentReport);
+      yield currentSession;
+
+      final visualAnalysis = await agentEngine.analyzeVisualEvidence(
+        current: agentReport,
+        request: request,
+        stageOneResults: currentSession.results,
+        geminiApiKey: geminiKey,
+        geminiEnabled: geminiEnabled,
+        cancelToken: cancelToken,
+      );
+
+      agentReport = visualAnalysis.report;
+      final visualPlan = visualAnalysis.verificationPlan;
+      int visualRounds = 1;
+
+      if (visualPlan != null &&
+          (visualPlan.candidateNames.isNotEmpty ||
+              visualPlan.verificationQueries.isNotEmpty) &&
+          !(cancelToken?.isCancelled ?? false)) {
+        final stage2Ids = <String>[
+          ..._visualStageTwoVerifierIds,
+          if (visualPlan.detectedIntent == 'book') 'open_library',
+          if (visualPlan.detectedIntent == 'music_audio') 'musicbrainz',
+        ];
+        final stage2Providers = <SearchProvider>[];
+        for (final pid in stage2Ids) {
+          final prov = registry.byId(pid);
+          if (prov == null) continue;
+          final isEnabled = enabledStates[pid] ?? true;
+          final hasKey =
+              !prov.requiresApiKey || (apiKeys[pid]?.trim().isNotEmpty ?? false);
+          if (isEnabled && hasKey) {
+            stage2Providers.add(prov);
+          }
+        }
+
+        if (stage2Providers.isNotEmpty) {
+          visualRounds = 2;
+          request = request.copyWith(
+            artifact: request.artifact.copyWith(searchPlan: visualPlan),
+          );
+          final stage2Request = request.copyWith(
+            modality: SearchModality.description,
+            rawQuery: visualPlan.semanticQuery,
+          );
+
+          for (final p in stage2Providers) {
+            statuses[p.id] = ProviderRunStatus(
+              providerId: p.id,
+              providerName: p.name,
+              state: EngineRunState.querying,
+              hitCount: statuses[p.id]?.hitCount ?? 0,
+              latencyMs: statuses[p.id]?.latencyMs ?? 0,
+              requiresKey: p.requiresApiKey,
+            );
+          }
+
+          currentSession = currentSession.copyWith(
+            request: request,
+            agentReport: agentReport,
+            providerStatuses: Map<String, ProviderRunStatus>.from(statuses),
+          );
+          yield currentSession;
+
+          await for (final snapshot in _runConcurrentFanOut(
+            providers: stage2Providers,
+            request: stage2Request,
+            apiKeys: apiKeys,
+            weights: weights,
+            statuses: statuses,
+            accumulatedHits: accumulatedHits,
+            agentReport: agentReport,
+            totalWatch: totalWatch,
+            timeoutSeconds: 6,
+            markCompleteWhenDone: false,
+            cancelToken: cancelToken,
+          )) {
+            currentSession = snapshot.copyWith(request: request);
+            yield currentSession;
+          }
+        }
+      }
+
+      if (!(cancelToken?.isCancelled ?? false)) {
+        agentReport = agentEngine.finalizeVisualReport(
+          current: agentReport,
+          visionResult: visualAnalysis.visionResult,
+          allResults: currentSession.results,
+          totalRounds: visualRounds,
+        );
+
+        final reRanked = fusionEngine.fuseAndRank(
+          rawHits: accumulatedHits,
+          request: request,
+          providerWeights: weights,
+          agentVerifiedUrls: agentReport.agentVerifiedUrls,
+        );
+
+        currentSession = currentSession.copyWith(
+          request: request,
+          results: reRanked,
+          agentReport: agentReport,
+        );
+      } else {
+        agentReport = agentReport.copyWith(
+          isThinking: false,
+          clearStatusMessage: true,
+        );
+        currentSession = currentSession.copyWith(agentReport: agentReport);
+      }
     }
 
     int totalRounds = 1;

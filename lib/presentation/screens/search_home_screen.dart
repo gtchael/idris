@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/constants/provider_catalog.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/models/search_modality.dart';
 import '../state/history_controller.dart';
@@ -68,7 +69,8 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
     final ctrl = ref.read(searchControllerProvider.notifier);
     final historyAsync = ref.watch(historyControllerProvider);
     final vaultAsync = ref.watch(vaultControllerProvider);
-    final activeEngines = vaultAsync.value?.activeEngineCount ?? 14;
+    final totalEngines = ProviderCatalog.entries.length;
+    final activeEngines = vaultAsync.value?.activeEngineCount ?? totalEngines;
     final relayOn = vaultAsync.value?.ephemeralRelayEnabled ?? false;
     final session = ws.activeSession;
 
@@ -151,7 +153,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                     decoration: BoxDecoration(
                       color: chipBg,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: borderColor),
                     ),
                     child: Text(
                       '$activeEngines engines',
@@ -184,37 +185,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
               ],
             ),
             const SizedBox(height: 14),
-            RichText(
-              text: TextSpan(
-                style: TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.w800,
-                  height: 1.2,
-                  color: textPrimary,
-                ),
-                children: [
-                  const TextSpan(text: 'Deep-Dive Universal\n'),
-                  TextSpan(
-                    text: 'Reverse Search',
-                    style: TextStyle(
-                      color: isDark
-                          ? const Color(0xFFB794F4)
-                          : AppColors.electricPurple,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Describe anything from memory or drop an image, video, PDF, document, audio clip, or OSINT identifier. Zero accounts — 100% local vault.',
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.35,
-                color: textSecondary,
-              ),
-            ),
-            const SizedBox(height: 12),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -233,9 +203,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                         decoration: BoxDecoration(
                           color: active ? AppColors.royalPurple : cardColor,
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: active ? AppColors.royalPurple : borderColor,
-                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -273,7 +240,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: borderColor, width: 1.2),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.royalPurple
@@ -494,7 +460,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                 decoration: BoxDecoration(
                   color: cardColor,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: borderColor),
                 ),
                 child: Text(
                   ws.statusBanner!,
@@ -515,7 +480,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                     decoration: BoxDecoration(
                       color: cardColor,
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: borderColor),
                     ),
                     child: Row(
                       children: [
@@ -626,7 +590,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                       decoration: BoxDecoration(
                         color: cardColor,
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: AppColors.crimson),
                       ),
                       child: const Icon(
                         Icons.stop_rounded,
@@ -723,7 +686,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                         decoration: BoxDecoration(
                           color: cardColor,
                           borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: borderColor),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -846,7 +808,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: borderColor),
                   ),
                   child: Row(
                     children: [
@@ -869,7 +830,7 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '$activeEngines / 29 Engines Armed',
+                              '$activeEngines / $totalEngines Engines Armed',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
@@ -936,7 +897,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: borderColor),
                   ),
                   child: Text(
                     'No hits returned across active engines. Try broadening your description clues, enabling Deep Dive, or adding free API keys in the Provider Vault.',
@@ -960,6 +920,10 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: cardColor,
+                        side: BorderSide.none,
+                      ),
                       onPressed: () => context.push('/results'),
                       icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                       label: Text(
@@ -1019,7 +983,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                                   decoration: BoxDecoration(
                                     color: cardColor,
                                     borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(color: borderColor),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -1094,7 +1057,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
         decoration: BoxDecoration(
           color: cardColor,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: borderColor),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1169,9 +1131,6 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
         decoration: BoxDecoration(
           color: active ? AppColors.royalPurple : chipBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: active ? AppColors.royalPurple : borderColor,
-          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

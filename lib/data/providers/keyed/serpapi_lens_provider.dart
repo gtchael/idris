@@ -62,13 +62,18 @@ class SerpApiLensProvider implements SearchProvider {
         : jsonDecode(resp.data.toString()) as Map<String, dynamic>;
 
     final results = <ProviderResult>[];
+    final seenUrls = <String>{};
+    final entities = <String>[];
 
+    // 1. Knowledge Graph entities
     final kg = map['knowledge_graph'] as List? ?? const [];
-    for (final raw in kg.take(2)) {
-      final item = Map<String, dynamic>.from(raw as Map);
+    for (final raw in kg.take(3)) {
+      if (raw is! Map) continue;
+      final item = Map<String, dynamic>.from(raw);
       final link = (item['link'] as String? ?? '').trim();
       final title = (item['title'] as String? ?? '').trim();
-      if (link.isEmpty || title.isEmpty) continue;
+      if (title.isNotEmpty) entities.add(title);
+      if (link.isEmpty || title.isEmpty || !seenUrls.add(link)) continue;
       results.add(
         ProviderResult(
           providerId: id,
@@ -79,17 +84,56 @@ class SerpApiLensProvider implements SearchProvider {
           thumbnailUrl: item['thumbnail'] as String?,
           category: ResultCategory.visualMedia,
           rank: results.length + 1,
-          providerConfidence: 0.94,
+          providerConfidence: 0.96,
+          extraMetadata: {'visual_entities': entities},
         ),
       );
     }
 
-    final visualMatches = map['visual_matches'] as List? ?? const [];
-    for (final raw in visualMatches.take(10)) {
-      final item = Map<String, dynamic>.from(raw as Map);
+    // 2. Related content / entity labels
+    final related = map['related_content'] as List? ?? const [];
+    for (final raw in related.take(5)) {
+      if (raw is Map) {
+        final q = (raw['query'] as String? ?? '').trim();
+        if (q.isNotEmpty && !entities.contains(q)) entities.add(q);
+      }
+    }
+
+    // 3. Exact matches (highest precision for movie stills, posters, artworks)
+    final exactMatches = map['exact_matches'] as List? ?? const [];
+    for (final raw in exactMatches.take(8)) {
+      if (raw is! Map) continue;
+      final item = Map<String, dynamic>.from(raw);
       final link = (item['link'] as String? ?? '').trim();
       final title = (item['title'] as String? ?? '').trim();
-      if (link.isEmpty || title.isEmpty) continue;
+      if (link.isEmpty || title.isEmpty || !seenUrls.add(link)) continue;
+      final source = item['source'] as String? ?? 'Web';
+      results.add(
+        ProviderResult(
+          providerId: id,
+          providerName: name,
+          title: title,
+          url: link,
+          snippet: 'Google Lens exact visual match via $source',
+          thumbnailUrl: item['thumbnail'] as String?,
+          category: ResultCategory.visualMedia,
+          rank: results.length + 1,
+          providerConfidence: 0.95,
+          extraMetadata: {
+            if (entities.isNotEmpty) 'visual_entities': entities,
+          },
+        ),
+      );
+    }
+
+    // 4. Visual matches
+    final visualMatches = map['visual_matches'] as List? ?? const [];
+    for (final raw in visualMatches.take(12)) {
+      if (raw is! Map) continue;
+      final item = Map<String, dynamic>.from(raw);
+      final link = (item['link'] as String? ?? '').trim();
+      final title = (item['title'] as String? ?? '').trim();
+      if (link.isEmpty || title.isEmpty || !seenUrls.add(link)) continue;
       final source = item['source'] as String? ?? 'Web';
       results.add(
         ProviderResult(
@@ -101,8 +145,65 @@ class SerpApiLensProvider implements SearchProvider {
           thumbnailUrl: item['thumbnail'] as String?,
           category: ResultCategory.visualMedia,
           rank: results.length + 1,
+          providerConfidence: results.length < 3 ? 0.90 : 0.82,
+          extraMetadata: {
+            if (entities.isNotEmpty) 'visual_entities': entities,
+          },
         ),
       );
+    }
+
+    // 5. Organic web results & AI Overview references (returned on default Lens queries)
+    final organic = map['organic_results'] as List? ?? const [];
+    for (final raw in organic.take(6)) {
+      if (raw is! Map) continue;
+      final item = Map<String, dynamic>.from(raw);
+      final link = (item['link'] as String? ?? '').trim();
+      final title = (item['title'] as String? ?? '').trim();
+      if (link.isEmpty || title.isEmpty || !seenUrls.add(link)) continue;
+      results.add(
+        ProviderResult(
+          providerId: id,
+          providerName: name,
+          title: title,
+          url: link,
+          snippet: (item['snippet'] as String? ?? 'Google Lens web match').trim(),
+          thumbnailUrl: item['thumbnail'] as String?,
+          category: ResultCategory.visualMedia,
+          rank: results.length + 1,
+          providerConfidence: 0.86,
+          extraMetadata: {
+            if (entities.isNotEmpty) 'visual_entities': entities,
+          },
+        ),
+      );
+    }
+
+    final aiOverview = map['ai_overview'] as Map?;
+    if (aiOverview != null) {
+      final refs = aiOverview['references'] as List? ?? const [];
+      for (final raw in refs.take(4)) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final link = (item['link'] as String? ?? '').trim();
+        final title = (item['title'] as String? ?? '').trim();
+        if (link.isEmpty || title.isEmpty || !seenUrls.add(link)) continue;
+        results.add(
+          ProviderResult(
+            providerId: id,
+            providerName: name,
+            title: title,
+            url: link,
+            snippet: (item['snippet'] as String? ?? 'Google Lens AI Overview reference').trim(),
+            category: ResultCategory.visualMedia,
+            rank: results.length + 1,
+            providerConfidence: 0.88,
+            extraMetadata: {
+              if (entities.isNotEmpty) 'visual_entities': entities,
+            },
+          ),
+        );
+      }
     }
 
     return results;

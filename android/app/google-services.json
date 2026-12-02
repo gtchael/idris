@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "34794698735",
+    "firebase_url": "https://idris-3f8b3-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "idris-3f8b3",
+    "storage_bucket": "idris-3f8b3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34794698735:android:08ce0a4875d21153c2681a",
+        "android_client_info": {
+          "package_name": "com.example.idris"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34794698735-cqvqgh73vsgbfja7r5oasrsai7hcmuut.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.idris",
+            "certificate_hash": "36ce9723bc8e481f5de475e85dc67c871a7217e4"
+          }
+        },
+        {
+          "client_id": "34794698735-7f7nvhcb03f32398t60bmq89aksfimmq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCuOT7BfEodZEV4fPwdczvLE2-H1_CLkhk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34794698735-7f7nvhcb03f32398t60bmq89aksfimmq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

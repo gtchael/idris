@@ -167,7 +167,7 @@ class _ProviderConfigTileState extends State<ProviderConfigTile> {
                   Expanded(
                     child: TextField(
                       controller: _keyController,
-                      obscureText: _obscure && e.id != 'searxng' && e.id != 'openalex',
+                      obscureText: _obscure && e.id != 'openalex',
                       style: AppTypography.mono(fontSize: 12),
                       decoration: InputDecoration(
                         hintText: e.keyHint,
@@ -214,6 +214,10 @@ class _ProviderConfigTileState extends State<ProviderConfigTile> {
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
+                    side: BorderSide.none,
+                    backgroundColor: isDark
+                        ? AppColors.darkSurfaceElevated
+                        : AppColors.lightSurfaceElevated,
                   ),
                   onPressed: widget.isPinging ? null : widget.onTestConnection,
                   icon: widget.isPinging

@@ -83,7 +83,6 @@ class _UniversalDropzoneState extends State<UniversalDropzone> {
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderCol),
       ),
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -214,10 +213,6 @@ class _QuickAttachChip extends StatelessWidget {
                   ? AppColors.darkSurfaceElevated
                   : AppColors.lightSurfaceElevated),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: accentColor ??
-                (isDark ? AppColors.darkBorder : AppColors.lightBorder),
-          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -264,9 +259,6 @@ class _AttachmentPreviewBanner extends StatelessWidget {
             ? AppColors.darkSurfaceElevated
             : AppColors.lightSurfaceElevated,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: AppColors.electricCobalt.withValues(alpha: 0.45),
-        ),
       ),
       child: Row(
         children: [

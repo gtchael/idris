@@ -1,0 +1,15 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "IDRIS",
+        "supportEmail": "johnsearcher30@gmail.com",
+        "authorizedRedirectUris": [
+          "https://idris-3f8b3.firebaseapp.com/__/auth/handler",
+          "http://localhost"
+        ]
+      }
+    }
+  }
+}

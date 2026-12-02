@@ -33,7 +33,7 @@ class SerpApiYandexProvider implements SearchProvider {
   double get trustWeight => 1.35;
 
   @override
-  bool get supportsFastSweep => false;
+  bool get supportsFastSweep => true;
 
   @override
   Future<List<ProviderResult>> search(
@@ -62,32 +62,74 @@ class SerpApiYandexProvider implements SearchProvider {
         : jsonDecode(resp.data.toString()) as Map<String, dynamic>;
 
     final results = <ProviderResult>[];
-    final imageResults = map['image_results'] as List? ?? const [];
+    final seenUrls = <String>{};
 
-    for (int i = 0; i < imageResults.length && i < 10; i++) {
-      final item = Map<String, dynamic>.from(imageResults[i] as Map);
-      final link = (item['link'] as String? ?? '').trim();
-      final title = (item['title'] as String? ?? '').trim();
-      if (link.isEmpty || title.isEmpty) continue;
+    // 1. Extract Yandex visual tags (`image_tags` / `tags` — often name the film/show/actor)
+    final tags = <String>[];
+    final rawTags = [
+      ...(map['image_tags'] as List? ?? const []),
+      ...(map['tags'] as List? ?? const []),
+    ];
+    for (final t in rawTags.take(12)) {
+      if (t is Map) {
+        final label = (t['text'] ?? t['name'] ?? t['title'] ?? '').toString().trim();
+        if (label.isNotEmpty && !tags.contains(label)) tags.add(label);
+      } else if (t is String && t.trim().isNotEmpty && !tags.contains(t.trim())) {
+        tags.add(t.trim());
+      }
+    }
 
-      final thumbField = item['thumbnail'];
-      final thumbUrl = thumbField is Map
-          ? thumbField['link'] as String?
-          : thumbField as String?;
+    // 2. Parse image_results, pages_including, and similar_images
+    final combinedLists = <List>[
+      map['image_results'] as List? ?? const [],
+      map['pages_including'] as List? ?? const [],
+      map['similar_images'] as List? ?? const [],
+    ];
 
-      results.add(
-        ProviderResult(
-          providerId: id,
-          providerName: name,
-          title: title,
-          url: link,
-          snippet: (item['snippet'] ?? item['source'] ?? 'Yandex reverse visual match')
+    for (final list in combinedLists) {
+      for (final raw in list.take(10)) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final link = (item['link'] as String? ??
+                item['original'] as String? ??
+                '')
+            .trim();
+        final title = (item['title'] as String? ??
+                item['domain'] as String? ??
+                (tags.isNotEmpty ? tags.first : ''))
+            .trim();
+        if (link.isEmpty || title.isEmpty || !seenUrls.add(link)) continue;
+
+        final thumbField = item['thumbnail'];
+        final thumbUrl = thumbField is Map
+            ? thumbField['link'] as String?
+            : thumbField as String?;
+
+        final snippetParts = <String>[
+          if (tags.isNotEmpty) 'Yandex tags: ${tags.take(4).join(', ')}',
+          (item['snippet'] ?? item['source'] ?? 'Yandex reverse visual match')
               .toString(),
-          thumbnailUrl: thumbUrl,
-          category: ResultCategory.visualMedia,
-          rank: i + 1,
-        ),
-      );
+        ];
+
+        results.add(
+          ProviderResult(
+            providerId: id,
+            providerName: name,
+            title: title,
+            url: link,
+            snippet: snippetParts.join(' · '),
+            thumbnailUrl: thumbUrl,
+            category: ResultCategory.visualMedia,
+            rank: results.length + 1,
+            providerConfidence: results.length < 3 ? 0.88 : 0.78,
+            extraMetadata: {
+              if (tags.isNotEmpty) 'visual_entities': tags,
+            },
+          ),
+        );
+        if (results.length >= 12) break;
+      }
+      if (results.length >= 12) break;
     }
 
     return results;

@@ -185,23 +185,31 @@ class VaultController extends AsyncNotifier<VaultState> {
     final vault = ref.read(secureVaultServiceProvider);
     final clean = rawValue.trim();
     await vault.setApiKey(providerId, clean);
-    // Keep SerpApi Lens & Yandex synchronized when user updates either
-    if (providerId == 'serpapi_lens') {
-      await vault.setApiKey('serpapi_yandex', clean);
-    } else if (providerId == 'serpapi_yandex') {
-      await vault.setApiKey('serpapi_lens', clean);
+    // Keep SerpApi Lens, Reverse Image & Yandex synchronized when user updates any
+    const serpIds = ['serpapi_lens', 'serpapi_reverse_image', 'serpapi_yandex'];
+    final isSerp = serpIds.contains(providerId);
+    if (isSerp) {
+      for (final id in serpIds) {
+        if (id != providerId) await vault.setApiKey(id, clean);
+      }
     }
 
     final current = state.value ?? const VaultState();
     final nextKeys = Map<String, String>.from(current.apiKeys);
     if (clean.isEmpty) {
       nextKeys.remove(providerId);
-      if (providerId == 'serpapi_lens') nextKeys.remove('serpapi_yandex');
-      if (providerId == 'serpapi_yandex') nextKeys.remove('serpapi_lens');
+      if (isSerp) {
+        for (final id in serpIds) {
+          nextKeys.remove(id);
+        }
+      }
     } else {
       nextKeys[providerId] = clean;
-      if (providerId == 'serpapi_lens') nextKeys['serpapi_yandex'] = clean;
-      if (providerId == 'serpapi_yandex') nextKeys['serpapi_lens'] = clean;
+      if (isSerp) {
+        for (final id in serpIds) {
+          nextKeys[id] = clean;
+        }
+      }
     }
     state = AsyncData(current.copyWith(apiKeys: nextKeys));
   }

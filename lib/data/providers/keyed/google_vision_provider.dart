@@ -86,8 +86,13 @@ class GoogleVisionProvider implements SearchProvider {
     final entities = (webDetection['webEntities'] as List? ?? const [])
         .map((e) => (e as Map)['description']?.toString() ?? '')
         .where((s) => s.isNotEmpty)
-        .take(4)
+        .take(8)
         .toList();
+
+    final combinedVisualEntities = <String>{
+      ...bestGuesses,
+      ...entities,
+    }.toList();
 
     final pages = webDetection['pagesWithMatchingImages'] as List? ?? const [];
     final results = <ProviderResult>[];
@@ -119,12 +124,41 @@ class GoogleVisionProvider implements SearchProvider {
                 ? 'Exact pixel web match'
                 : 'Partial visual match',
             if (bestGuesses.isNotEmpty) 'Best guess: ${bestGuesses.join(', ')}',
-            if (entities.isNotEmpty) 'Entities: ${entities.join(', ')}',
+            if (entities.isNotEmpty) 'Entities: ${entities.take(5).join(', ')}',
           ].join(' · '),
           thumbnailUrl: thumb,
           category: ResultCategory.visualMedia,
           rank: i + 1,
           providerConfidence: fullMatches.isNotEmpty ? 0.96 : 0.80,
+          extraMetadata: {
+            if (combinedVisualEntities.isNotEmpty)
+              'visual_entities': combinedVisualEntities,
+          },
+        ),
+      );
+    }
+
+    // Even when no exact web page matched (common for cropped/mid-scene frames),
+    // preserve Cloud Vision's best-guess & web entities so Stage 2 can verify them.
+    if (results.isEmpty && combinedVisualEntities.isNotEmpty) {
+      final topEntity = combinedVisualEntities.first;
+      results.add(
+        ProviderResult(
+          providerId: id,
+          providerName: name,
+          title: '$topEntity (Cloud Vision Entity)',
+          url:
+              'https://www.google.com/search?q=${Uri.encodeQueryComponent(topEntity)}',
+          snippet: [
+            if (bestGuesses.isNotEmpty) 'Best guess: ${bestGuesses.join(', ')}',
+            if (entities.isNotEmpty) 'Entities: ${entities.take(6).join(', ')}',
+          ].join(' · '),
+          category: ResultCategory.visualMedia,
+          rank: 1,
+          providerConfidence: 0.72,
+          extraMetadata: {
+            'visual_entities': combinedVisualEntities,
+          },
         ),
       );
     }

@@ -1,21 +1,17 @@
 {
   "GEMINI_API_KEY": "",
   "TAVILY_API_KEY": "",
-  "SERPER_API_KEY": "",
-  "SERPAPI_KEY": "",
   "EXA_API_KEY": "",
-  "SAUCENAO_API_KEY": "",
-  "TMDB_API_KEY": "",
-  "FIRECRAWL_API_KEY": "",
-  "AUDD_API_KEY": "",
-  "CORE_API_KEY": "",
-  "SEMANTIC_SCHOLAR_API_KEY": "",
+  "SERPAPI_KEY": "",
   "BRAVE_API_KEY": "",
   "GOOGLE_VISION_API_KEY": "",
+  "TMDB_API_KEY": "",
+  "TMDB_READ_ACCESS_TOKEN": "",
+  "AUDD_API_KEY": "",
+  "FIRECRAWL_API_KEY": "",
   "IMGBB_API_KEY": "",
   "GITHUB_PAT": "",
   "OPENALEX_EMAIL": "",
   "OPENVERSE_TOKEN": "",
-  "TRACE_MOE_API_KEY": "",
-  "SEARXNG_BASE_URL": ""
+  "TRACE_MOE_API_KEY": ""
 }

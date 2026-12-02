@@ -138,7 +138,6 @@ class ShellScreen extends ConsumerWidget {
           decoration: BoxDecoration(
             color: surfaceColor,
             borderRadius: BorderRadius.circular(32),
-            border: isDark ? Border.all(color: borderColor) : null,
             boxShadow: [
               BoxShadow(
                 color: AppColors.royalPurple

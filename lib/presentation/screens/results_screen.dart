@@ -32,8 +32,6 @@ class ResultsScreen extends ConsumerWidget {
     final textSecondary =
         isDark ? const Color(0xFFB8AEE0) : AppColors.lightTextSecondary;
     final cardColor = isDark ? const Color(0xFF1A1430) : Colors.white;
-    final borderColor =
-        isDark ? const Color(0xFF332859) : AppColors.lavenderBorder;
     final accentPurple =
         isDark ? const Color(0xFFA78BFA) : AppColors.royalPurple;
 
@@ -242,7 +240,7 @@ class ResultsScreen extends ConsumerWidget {
                             style: OutlinedButton.styleFrom(
                               backgroundColor: cardColor,
                               foregroundColor: textPrimary,
-                              side: BorderSide(color: borderColor),
+                              side: BorderSide.none,
                             ),
                             onPressed: () =>
                                 ctrl.executeSearch(bypassCache: true),
@@ -253,7 +251,7 @@ class ResultsScreen extends ConsumerWidget {
                           style: OutlinedButton.styleFrom(
                             backgroundColor: cardColor,
                             foregroundColor: textPrimary,
-                            side: BorderSide(color: borderColor),
+                            side: BorderSide.none,
                           ),
                           onPressed: () {
                             showModalBottomSheet<void>(
@@ -270,7 +268,6 @@ class ResultsScreen extends ConsumerWidget {
                         _PinBoardButton(
                           session: session,
                           cardColor: cardColor,
-                          borderColor: borderColor,
                           textPrimary: textPrimary,
                         ),
                         PopupMenuButton<String>(
@@ -305,7 +302,6 @@ class ResultsScreen extends ConsumerWidget {
                             decoration: BoxDecoration(
                               color: cardColor,
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: borderColor),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -344,7 +340,6 @@ class ResultsScreen extends ConsumerWidget {
                 _WebHandoffBar(
                   session: session,
                   cardColor: cardColor,
-                  borderColor: borderColor,
                   textSecondary: textSecondary,
                   onEnsureImageUrl: ctrl.ensureRelayedImageUrlForHandoff,
                 ),
@@ -367,11 +362,7 @@ class ResultsScreen extends ConsumerWidget {
                                   ? Colors.white
                                   : textPrimary,
                             ),
-                            side: BorderSide(
-                              color: ws.selectedTab == tab
-                                  ? AppColors.royalPurple
-                                  : borderColor,
-                            ),
+                            side: BorderSide.none,
                             onSelected: (_) => ctrl.setResultTab(
                               tab,
                               engineId: contributingEngines.keys.firstOrNull,
@@ -399,7 +390,7 @@ class ResultsScreen extends ConsumerWidget {
                                 ? Colors.white
                                 : textPrimary,
                           ),
-                          side: BorderSide(color: borderColor),
+                          side: BorderSide.none,
                           onSelected: (_) => ctrl.setResultTab(
                             SmartResultTab.byEngine,
                             engineId: entry.key,
@@ -414,7 +405,6 @@ class ResultsScreen extends ConsumerWidget {
                     color: cardColor,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: borderColor),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(22),
@@ -457,13 +447,11 @@ class ResultsScreen extends ConsumerWidget {
 class _PinBoardButton extends ConsumerWidget {
   final SearchSession session;
   final Color cardColor;
-  final Color borderColor;
   final Color textPrimary;
 
   const _PinBoardButton({
     required this.session,
     required this.cardColor,
-    required this.borderColor,
     required this.textPrimary,
   });
 
@@ -509,7 +497,6 @@ class _PinBoardButton extends ConsumerWidget {
         decoration: BoxDecoration(
           color: cardColor,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: borderColor),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -538,14 +525,12 @@ class _PinBoardButton extends ConsumerWidget {
 class _WebHandoffBar extends StatelessWidget {
   final SearchSession session;
   final Color cardColor;
-  final Color borderColor;
   final Color textSecondary;
   final Future<String?> Function() onEnsureImageUrl;
 
   const _WebHandoffBar({
     required this.session,
     required this.cardColor,
-    required this.borderColor,
     required this.textSecondary,
     required this.onEnsureImageUrl,
   });
@@ -561,7 +546,6 @@ class _WebHandoffBar extends StatelessWidget {
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor),
       ),
       child: Wrap(
         spacing: 8,
@@ -679,6 +663,7 @@ class _HandoffButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return ActionChip(
       visualDensity: VisualDensity.compact,
+      side: BorderSide.none,
       avatar: const Icon(Icons.launch, size: 13),
       label: Text(label),
       onPressed: onTap,

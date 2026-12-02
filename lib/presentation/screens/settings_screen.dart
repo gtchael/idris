@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/auth_service.dart';
+import '../../core/constants/provider_catalog.dart';
 import '../../core/theme/app_colors.dart';
 import '../state/vault_controller.dart';
 
@@ -13,7 +15,17 @@ class SettingsScreen extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final isDark = themeMode == ThemeMode.dark;
     final vaultAsync = ref.watch(vaultControllerProvider);
-    final activeEngines = vaultAsync.value?.activeEngineCount ?? 14;
+    final activeEngines =
+        vaultAsync.value?.activeEngineCount ?? ProviderCatalog.entries.length;
+    final user = ref.watch(authStateProvider).value ??
+        ref.read(authServiceProvider).currentUser;
+    final displayName = (user?.displayName != null &&
+            user!.displayName!.trim().isNotEmpty)
+        ? user.displayName!.trim()
+        : 'IDRIS Detective';
+    final displayEmail = (user?.email != null && user!.email!.trim().isNotEmpty)
+        ? user.email!.trim()
+        : 'Signed in via Firebase Auth';
 
     final textPrimary = isDark ? Colors.white : AppColors.deepIndigo;
     final textSecondary =
@@ -72,7 +84,6 @@ class SettingsScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: borderColor),
               ),
               child: Row(
                 children: [
@@ -83,11 +94,22 @@ class SettingsScreen extends ConsumerWidget {
                       color: AppColors.royalPurple,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
-                      Icons.person_rounded,
-                      color: Colors.white,
-                      size: 24,
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: (user?.photoURL != null && user!.photoURL!.isNotEmpty)
+                        ? Image.network(
+                            user.photoURL!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.person_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.person_rounded,
+                            color: Colors.white,
+                            size: 24,
+                          ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -95,7 +117,7 @@ class SettingsScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Local Detective Vault',
+                          displayName,
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -104,7 +126,7 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '100% On-Device • Zero Cloud Tracking',
+                          displayEmail,
                           style: TextStyle(fontSize: 12, color: textSecondary),
                         ),
                       ],
@@ -118,7 +140,6 @@ class SettingsScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: borderColor),
               ),
               child: Column(
                 children: [
@@ -207,7 +228,6 @@ class SettingsScreen extends ConsumerWidget {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: borderColor),
               ),
               child: ListTile(
                 leading: const Icon(
@@ -254,9 +274,12 @@ class SettingsScreen extends ConsumerWidget {
                             backgroundColor: AppColors.crimson,
                             foregroundColor: Colors.white,
                           ),
-                          onPressed: () {
+                          onPressed: () async {
                             Navigator.pop(dialogContext);
-                            context.go('/auth');
+                            await ref.read(authServiceProvider).signOut();
+                            if (context.mounted) {
+                              context.go('/auth');
+                            }
                           },
                           child: const Text('Sign Out'),
                         ),

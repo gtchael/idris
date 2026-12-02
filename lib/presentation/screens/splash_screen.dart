@@ -1,20 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../core/auth/auth_service.dart';
 import '../../core/theme/app_colors.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
     Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) context.go('/auth');
+      if (!mounted) return;
+      final user = ref.read(authServiceProvider).currentUser;
+      context.go(user != null ? '/' : '/auth');
     });
   }
 
@@ -70,7 +75,6 @@ class _SplashScreenState extends State<SplashScreen> {
                         height: 120,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFFC4B5FD), width: 3),
                           gradient: const LinearGradient(
                             colors: [Color(0xFF9F7AEA), Color(0xFF5B21B6)],
                           ),

@@ -18,12 +18,13 @@ class ProviderHttpException implements Exception {
   String toString() => message;
 }
 
-/// Shared Dio HTTP client with strict 8-second provider timeouts, polite
-/// research User-Agent headers, single transient retry, and clean error mapping.
+/// Shared Dio HTTP client with generous 20-second transport timeouts (per-engine
+/// timeouts are enforced by SearchOrchestrator), polite User-Agent headers,
+/// single transient retry, and clean error mapping.
 class DioClient {
   late final Dio dio;
 
-  DioClient({Duration timeout = const Duration(seconds: 8)}) {
+  DioClient({Duration timeout = const Duration(seconds: 20)}) {
     final headers = <String, dynamic>{
       'Accept': 'application/json, text/plain, application/xml, */*',
     };
@@ -77,7 +78,7 @@ class DioClient {
           error.type == DioExceptionType.receiveTimeout ||
           error.type == DioExceptionType.sendTimeout) {
         return ProviderHttpException(
-          message: 'Timed out after 8s',
+          message: 'Request timed out',
           statusCode: code,
           isTimeout: true,
         );

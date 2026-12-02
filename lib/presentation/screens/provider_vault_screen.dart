@@ -41,8 +41,6 @@ class _ProviderVaultScreenState extends ConsumerState<ProviderVaultScreen> {
         isDark ? const Color(0xFF8C7FB8) : AppColors.lightTextMuted;
     final cardColor = isDark ? const Color(0xFF1A1430) : Colors.white;
     final inputBg = isDark ? const Color(0xFF251D42) : AppColors.softLavender;
-    final borderColor =
-        isDark ? const Color(0xFF332859) : AppColors.lavenderBorder;
     final accentPurple =
         isDark ? const Color(0xFFA78BFA) : AppColors.royalPurple;
 
@@ -138,7 +136,6 @@ class _ProviderVaultScreenState extends ConsumerState<ProviderVaultScreen> {
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(18),
-                        side: BorderSide(color: borderColor),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
@@ -169,7 +166,7 @@ class _ProviderVaultScreenState extends ConsumerState<ProviderVaultScreen> {
                                       Text(
                                         vState.ephemeralRelayEnabled
                                             ? 'ON · Uploads temporary 10–60m anonymous URLs (ImgBB / tmpfiles.org / litterbox / 0x0.st) ONLY when SerpApi Lens/Yandex or 1-Tap Web Handoff needs a public URL.'
-                                            : 'STRICT LOCAL-ONLY MODE · Local photos are sent only as direct bytes (trace.moe, SauceNAO, Cloud Vision, Wikimedia SHA-1, ML Kit OCR) and never relayed to temporary URLs.',
+                                            : 'STRICT LOCAL-ONLY MODE · Local photos are sent only as direct bytes (trace.moe, Cloud Vision, Wikimedia SHA-1, ML Kit OCR) and never relayed to temporary URLs.',
                                         style:
                                             theme.textTheme.bodySmall?.copyWith(
                                           color: textSecondary,
@@ -210,14 +207,17 @@ class _ProviderVaultScreenState extends ConsumerState<ProviderVaultScreen> {
                                         border: OutlineInputBorder(
                                           borderRadius:
                                               BorderRadius.circular(12),
-                                          borderSide:
-                                              BorderSide(color: borderColor),
+                                          borderSide: BorderSide.none,
                                         ),
                                         enabledBorder: OutlineInputBorder(
                                           borderRadius:
                                               BorderRadius.circular(12),
-                                          borderSide:
-                                              BorderSide(color: borderColor),
+                                          borderSide: BorderSide.none,
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          borderSide: BorderSide.none,
                                         ),
                                       ),
                                     ),
@@ -259,17 +259,21 @@ class _ProviderVaultScreenState extends ConsumerState<ProviderVaultScreen> {
                           color: accentPurple,
                         ),
                         hintText:
-                            'Filter 29 engines by name, modality, or specialty...',
+                            'Filter ${ProviderCatalog.entries.length} engines by name, modality, or specialty...',
                         hintStyle: TextStyle(color: textMuted),
                         filled: true,
                         fillColor: cardColor,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(color: borderColor),
+                          borderSide: BorderSide.none,
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(color: borderColor),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
                         ),
                       ),
                     ),

@@ -112,7 +112,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.lavenderBorder),
                 ),
                 child: Row(
                   children: [
@@ -209,7 +208,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: AppColors.lavenderBorder),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,

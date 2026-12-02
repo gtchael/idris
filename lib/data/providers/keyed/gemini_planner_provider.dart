@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:image/image.dart' as img;
 
 import '../../../core/network/dio_client.dart';
 import '../../../domain/interfaces/search_provider.dart';
@@ -11,6 +13,32 @@ import '../../../domain/models/provider_result.dart';
 import '../../../domain/models/provider_status.dart';
 import '../../../domain/models/search_modality.dart';
 import '../../../domain/models/search_request.dart';
+
+/// Grounded visual identification returned by Gemini Vision after inspecting
+/// both the image pixels and Stage 1 reverse-image search evidence.
+class VisualIdentificationResult {
+  final String detectedIntent;
+  final String subjectSummary;
+  final String directAnswer;
+  final String explanation;
+  final double confidence;
+  final List<AgentCandidateHypothesis> candidates;
+  final List<String> verificationQueries;
+  final List<String> clueTokens;
+  final List<String> followUpSuggestions;
+
+  const VisualIdentificationResult({
+    required this.detectedIntent,
+    required this.subjectSummary,
+    required this.directAnswer,
+    required this.explanation,
+    this.confidence = 0.7,
+    this.candidates = const [],
+    this.verificationQueries = const [],
+    this.clueTokens = const [],
+    this.followUpSuggestions = const [],
+  });
+}
 
 /// Refinement decision returned by Gemini after inspecting Round 1 results.
 class AgentRefinementDecision {
@@ -71,6 +99,8 @@ class GeminiPlannerProvider implements SearchProvider {
   @override
   Set<SearchModality> get supportedModalities => const {
         SearchModality.description,
+        SearchModality.image,
+        SearchModality.video,
       };
 
   @override
@@ -79,8 +109,18 @@ class GeminiPlannerProvider implements SearchProvider {
   @override
   bool get supportsFastSweep => false;
 
-  static const String _endpoint =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  static const String _aiStudioBase =
+      'https://generativelanguage.googleapis.com/v1beta/models';
+
+  /// Active Gemini multimodal models tried in priority order so transient 503
+  /// demand spikes or model deprecations fail over automatically.
+  static const List<String> _modelFallbackChain = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash',
+    'gemini-flash-latest',
+  ];
 
   /// Phase 1: Understands what the user is describing, infers candidate entities,
   /// and produces verification + multi-angle queries.
@@ -389,9 +429,210 @@ Output ONLY valid JSON:
     );
   }
 
+  /// Multimodal Visual Detective: inspects the actual image bytes together with
+  /// live Stage 1 reverse-image results, Cloud Vision web entities, and Yandex/Lens
+  /// tags to accurately identify movies, TV shows, anime, games, people, products,
+  /// landmarks, or anything else without hallucinating.
+  Future<VisualIdentificationResult?> identifyVisualFromEvidence({
+    Uint8List? imageBytes,
+    required List<FusedResult> visualSearchResults,
+    required List<String> visualEntitiesAndTags,
+    required String apiKey,
+    String? userPrompt,
+    String? ocrText,
+    CancelToken? cancelToken,
+  }) async {
+    final cleanKey = apiKey.trim();
+    if (cleanKey.isEmpty) return null;
+    if (imageBytes == null &&
+        visualSearchResults.isEmpty &&
+        visualEntitiesAndTags.isEmpty) {
+      return null;
+    }
+
+    final evidenceHits = visualSearchResults.take(10).toList().asMap().entries.map((e) {
+      final r = e.value;
+      return '[${e.key + 1}] (${r.matchedByProviderNames.join(', ')}) ${r.title}\n'
+          '    URL: ${r.canonicalUrl}\n'
+          '    Snippet: ${r.snippet}';
+    }).join('\n');
+
+    final entitiesBlock = visualEntitiesAndTags.isNotEmpty
+        ? visualEntitiesAndTags.take(18).join(', ')
+        : '(none)';
+
+    final prompt = '''
+You are Idris, an expert forensic visual reverse-search detective.
+Your job is to accurately identify WHAT this picture shows — especially movies, TV shows, anime, video games, actors/characters, artworks, products, landmarks, or memes.
+
+CRITICAL ACCURACY RULES:
+1. Examine the image carefully (actors' faces, costumes, lighting, cinematography, aspect ratio, subtitles, UI, logos, art style, objects, locations).
+2. Cross-reference what you visually see with the live reverse-image search evidence below (Google Lens, Google Reverse Image, Yandex Visual, Cloud Vision Web Detection, trace.moe).
+3. If the live reverse-image hits clearly confirm the exact movie/show/subject, strongly prefer the evidence-backed title.
+4. If reverse-image hits are noisy or off-target (common for cropped/dark/mid-scene frames), rely on your direct visual recognition of the actors, scene, or object — but NEVER fabricate a random title if you are unsure; lower confidence and list the top plausible candidates.
+5. For movies/TV shows/anime/games, put the CLEAN canonical title in "candidates[i].name" (e.g. "Interstellar", "Breaking Bad", "Spirited Away") WITHOUT "(2014)" or "— Film" so database lookups on TMDB and Wikipedia succeed cleanly.
+
+${userPrompt != null && userPrompt.trim().isNotEmpty ? 'User note: "${userPrompt.trim()}"\n' : ''}${ocrText != null && ocrText.trim().isNotEmpty ? 'On-device OCR text lifted from image: "${ocrText.trim()}"\n' : ''}Detected reverse-image entities/tags/labels: $entitiesBlock
+
+Live Stage 1 reverse-image hits:
+${evidenceHits.isEmpty ? '(No direct web hits returned)' : evidenceHits}
+
+Output ONLY valid JSON:
+{
+  "detected_intent": "movie_tv" | "anime_art" | "game" | "music_audio" | "product" | "visual_meme" | "book" | "general_memory",
+  "subject_summary": "1 concise sentence describing what is in the picture",
+  "direct_answer": "Exact identification (e.g. 'Interstellar (2014) · Film' or 'Breaking Bad · TV Series' or exact subject name)",
+  "explanation": "1 to 2 sentences explaining the visual cues and/or reverse-image evidence that confirm this match",
+  "confidence": 0.0 to 1.0,
+  "candidates": [
+    {
+      "name": "Clean canonical title or entity name for TMDB/Wikipedia lookup",
+      "kind": "Film" | "TV Series" | "Anime" | "Game" | "Character" | "Actor" | "Artwork" | "Product" | "Landmark" | "Object",
+      "rationale": "Why this matches the picture",
+      "confidence": 0.0 to 1.0
+    }
+  ],
+  "verification_queries": ["2 to 4 clean search queries to verify on TMDB/Wikipedia/Web"],
+  "clue_tokens": ["4 to 10 key names, titles, actors, years, or traits"],
+  "follow_up_suggestions": ["2 to 3 short follow-up searches the user can tap"]
+}
+''';
+
+    final parts = <Map<String, dynamic>>[
+      {'text': prompt},
+    ];
+
+    if (imageBytes != null && imageBytes.isNotEmpty) {
+      final prepared = _prepareImageForVision(imageBytes);
+      parts.add({
+        'inlineData': {
+          'mimeType': prepared.$1,
+          'data': base64Encode(prepared.$2),
+        },
+      });
+    }
+
+    final parsed = await _postJsonParts(
+      apiKey: cleanKey,
+      parts: parts,
+      maxOutputTokens: 1600,
+      temperature: 0.15,
+      cancelToken: cancelToken,
+    );
+    if (parsed == null) return null;
+
+    final rawCandidates = parsed['candidates'] as List? ?? const [];
+    final candidates = <AgentCandidateHypothesis>[];
+    for (final item in rawCandidates.take(5)) {
+      if (item is Map) {
+        final name = (item['name'] as String? ?? '').trim();
+        if (name.isEmpty) continue;
+        candidates.add(
+          AgentCandidateHypothesis(
+            name: name,
+            kind: (item['kind'] as String? ?? 'Match').trim(),
+            rationale: (item['rationale'] as String? ?? '').trim(),
+            confidence:
+                ((item['confidence'] as num?)?.toDouble() ?? 0.6).clamp(0.0, 1.0),
+          ),
+        );
+      }
+    }
+
+    return VisualIdentificationResult(
+      detectedIntent: (parsed['detected_intent'] as String? ?? 'general_memory').trim(),
+      subjectSummary: (parsed['subject_summary'] as String? ?? '').trim(),
+      directAnswer: (parsed['direct_answer'] as String? ?? '').trim(),
+      explanation: (parsed['explanation'] as String? ?? '').trim(),
+      confidence: ((parsed['confidence'] as num?)?.toDouble() ?? 0.65).clamp(0.0, 1.0),
+      candidates: candidates,
+      verificationQueries:
+          List<String>.from(parsed['verification_queries'] as List? ?? const [])
+              .where((q) => q.trim().isNotEmpty)
+              .take(4)
+              .toList(),
+      clueTokens: List<String>.from(parsed['clue_tokens'] as List? ?? const [])
+          .where((c) => c.trim().isNotEmpty)
+          .take(10)
+          .toList(),
+      followUpSuggestions:
+          List<String>.from(parsed['follow_up_suggestions'] as List? ?? const [])
+              .where((s) => s.trim().isNotEmpty)
+              .take(3)
+              .toList(),
+    );
+  }
+
+  /// Downscales large images to <= 1024px JPEG so Vision payloads stay fast & sharp.
+  (String, Uint8List) _prepareImageForVision(Uint8List bytes) {
+    try {
+      final decoded = img.decodeImage(bytes);
+      if (decoded != null) {
+        final maxDim = decoded.width > decoded.height ? decoded.width : decoded.height;
+        final resized = maxDim > 1024
+            ? img.copyResize(
+                decoded,
+                width: decoded.width >= decoded.height ? 1024 : null,
+                height: decoded.height > decoded.width ? 1024 : null,
+              )
+            : decoded;
+        final jpg = Uint8List.fromList(img.encodeJpg(resized, quality: 84));
+        return ('image/jpeg', jpg);
+      }
+    } catch (_) {}
+
+    // Fallback MIME sniffing if pure-Dart image package cannot decode (e.g. AVIF / HEIC)
+    if (bytes.length >= 12 &&
+        bytes[4] == 0x66 &&
+        bytes[5] == 0x74 &&
+        bytes[6] == 0x79 &&
+        bytes[7] == 0x70) {
+      final brand = String.fromCharCodes(bytes.sublist(8, 12)).toLowerCase();
+      if (brand.contains('avif') || brand.contains('avis')) {
+        return ('image/avif', bytes);
+      }
+      if (brand.contains('heic') || brand.contains('heix') || brand.contains('mif1')) {
+        return ('image/heic', bytes);
+      }
+    }
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return ('image/png', bytes);
+    }
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46) {
+      return ('image/webp', bytes);
+    }
+    return ('image/jpeg', bytes);
+  }
+
   Future<Map<String, dynamic>?> _postJsonPrompt({
     required String apiKey,
     required String prompt,
+    required int maxOutputTokens,
+    required double temperature,
+    CancelToken? cancelToken,
+  }) {
+    return _postJsonParts(
+      apiKey: apiKey,
+      parts: [
+        {'text': prompt},
+      ],
+      maxOutputTokens: maxOutputTokens,
+      temperature: temperature,
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<Map<String, dynamic>?> _postJsonParts({
+    required String apiKey,
+    required List<Map<String, dynamic>> parts,
     required int maxOutputTokens,
     required double temperature,
     CancelToken? cancelToken,
@@ -400,9 +641,7 @@ Output ONLY valid JSON:
       'contents': [
         {
           'role': 'user',
-          'parts': [
-            {'text': prompt},
-          ],
+          'parts': parts,
         },
       ],
       'generationConfig': {
@@ -413,9 +652,9 @@ Output ONLY valid JSON:
     };
 
     try {
-      final resp = await _client.dio.post<dynamic>(
-        '$_endpoint?key=$apiKey',
-        data: payload,
+      final resp = await _sendGenerateContent(
+        apiKey: apiKey,
+        payload: payload,
         cancelToken: cancelToken,
       );
       final map = resp.data is Map
@@ -425,10 +664,10 @@ Output ONLY valid JSON:
       final candidates = map['candidates'] as List?;
       if (candidates == null || candidates.isEmpty) return null;
       final content = (candidates.first as Map)['content'] as Map?;
-      final parts = content?['parts'] as List?;
-      if (parts == null || parts.isEmpty) return null;
+      final respParts = content?['parts'] as List?;
+      if (respParts == null || respParts.isEmpty) return null;
 
-      var rawText = ((parts.first as Map)['text'] as String? ?? '').trim();
+      var rawText = ((respParts.first as Map)['text'] as String? ?? '').trim();
       if (rawText.startsWith('```')) {
         rawText = rawText
             .replaceAll(RegExp(r'^```(?:json)?\s*'), '')
@@ -438,6 +677,45 @@ Output ONLY valid JSON:
     } catch (_) {
       return null;
     }
+  }
+
+  /// Calls Google AI Studio `generativelanguage.googleapis.com` across the
+  /// active model fallback chain so 404/429/503 responses automatically retry
+  /// the next available Gemini multimodal model.
+  Future<Response<dynamic>> _sendGenerateContent({
+    required String apiKey,
+    required Map<String, dynamic> payload,
+    CancelToken? cancelToken,
+  }) async {
+    DioException? lastError;
+    for (final model in _modelFallbackChain) {
+      if (cancelToken?.isCancelled ?? false) break;
+      try {
+        return await _client.dio.post<dynamic>(
+          '$_aiStudioBase/$model:generateContent',
+          queryParameters: {'key': apiKey},
+          data: payload,
+          options: Options(
+            receiveTimeout: const Duration(seconds: 20),
+            sendTimeout: const Duration(seconds: 15),
+          ),
+          cancelToken: cancelToken,
+        );
+      } on DioException catch (e) {
+        lastError = e;
+        final code = e.response?.statusCode;
+        // Retry next model on model unavailable / overloaded / rate-limited
+        if (code == 404 || code == 429 || code == 500 || code == 503 || code == 504) {
+          continue;
+        }
+        rethrow;
+      }
+    }
+    if (lastError != null) throw lastError;
+    throw DioException(
+      requestOptions: RequestOptions(path: _aiStudioBase),
+      message: 'No available Gemini model responded.',
+    );
   }
 
   /// Note: Gemini acts as the Detective Agent reasoning engine; during direct
@@ -463,15 +741,16 @@ Output ONLY valid JSON:
     }
     final sw = Stopwatch()..start();
     try {
-      final resp = await _client.dio.post<dynamic>(
-        '$_endpoint?key=$cleanKey',
-        data: {
+      final resp = await _sendGenerateContent(
+        apiKey: cleanKey,
+        payload: {
           'contents': [
             {
+              'role': 'user',
               'parts': [
-                {'text': 'Reply with OK'}
-              ]
-            }
+                {'text': 'Reply with OK'},
+              ],
+            },
           ],
           'generationConfig': {'maxOutputTokens': 8},
         },
@@ -481,7 +760,7 @@ Output ONLY valid JSON:
         return ProviderPingResult(
           success: true,
           latencyMs: sw.elapsedMilliseconds,
-          message: 'Gemini AI Studio verified (${sw.elapsedMilliseconds}ms)',
+          message: 'Gemini Vision & Agent verified (${sw.elapsedMilliseconds}ms)',
         );
       }
       return ProviderPingResult(

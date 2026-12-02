@@ -1,20 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/auth/auth_service.dart';
 import '../../core/theme/app_colors.dart';
 
-class AuthScreen extends StatefulWidget {
+class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
 
   @override
-  State<AuthScreen> createState() => _AuthScreenState();
+  ConsumerState<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
+class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool _isSignUp = true;
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   bool _agreed = true;
+  bool _isLoading = false;
+  String? _errorMessage;
+
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -29,8 +34,138 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    context.go('/onboarding');
+  Future<void> _submitEmailAuth() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final name = _nameController.text.trim();
+    final confirm = _confirmController.text;
+
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _errorMessage = 'Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setState(
+        () => _errorMessage = 'Password must be at least 6 characters.',
+      );
+      return;
+    }
+    if (_isSignUp) {
+      if (name.isEmpty) {
+        setState(() => _errorMessage = 'Please enter your full name.');
+        return;
+      }
+      if (password != confirm) {
+        setState(() => _errorMessage = 'Passwords do not match.');
+        return;
+      }
+      if (!_agreed) {
+        setState(
+          () => _errorMessage =
+              'Please agree to the Terms of Service and Privacy Policy.',
+        );
+        return;
+      }
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final auth = ref.read(authServiceProvider);
+      if (_isSignUp) {
+        await auth.signUpWithEmail(
+          fullName: name,
+          email: email,
+          password: password,
+        );
+        if (mounted) context.go('/onboarding');
+      } else {
+        await auth.signInWithEmail(
+          email: email,
+          password: password,
+        );
+        if (mounted) context.go('/');
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Authentication failed: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _submitGoogleAuth() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final cred = await ref.read(authServiceProvider).signInWithGoogle();
+      if (cred != null && mounted) {
+        final isNewUser = cred.additionalUserInfo?.isNewUser ?? false;
+        context.go(isNewUser ? '/onboarding' : '/');
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = e.message);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Google Sign-In failed: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _handleForgotPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(
+        () => _errorMessage =
+            'Enter your email address above first to reset your password.',
+      );
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await ref.read(authServiceProvider).sendPasswordReset(email);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Password reset link sent to $email'),
+          ),
+        );
+      }
+    } on AuthException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.message);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -56,7 +191,7 @@ class _AuthScreenState extends State<AuthScreen> {
               Image.asset(
                 'assets.image/owl_welcome.png',
                 height: 175,
-                errorBuilder: (_, __, ___) => const Icon(
+                errorBuilder: (_, _, _) => const Icon(
                   Icons.travel_explore_rounded,
                   size: 80,
                   color: Colors.white,
@@ -97,18 +232,53 @@ class _AuthScreenState extends State<AuthScreen> {
                         Text(
                           _isSignUp
                               ? 'Join IDRIS and start searching smarter.'
-                              : 'Sign in to access your local vault.',
+                              : 'Sign in to access your IDRIS account.',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: AppColors.lightTextSecondary,
                           ),
                         ),
+                        if (_errorMessage != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.crimson.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.error_outline_rounded,
+                                  color: AppColors.crimson,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.crimson,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 18),
                         if (_isSignUp) ...[
                           _inputField(
                             controller: _nameController,
                             hint: 'Full Name',
                             icon: Icons.person_rounded,
+                            textInputAction: TextInputAction.next,
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -116,6 +286,8 @@ class _AuthScreenState extends State<AuthScreen> {
                           controller: _emailController,
                           hint: 'Email Address',
                           icon: Icons.mail_rounded,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
                         ),
                         const SizedBox(height: 12),
                         _inputField(
@@ -123,6 +295,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           hint: 'Password',
                           icon: Icons.lock_rounded,
                           obscure: _obscurePassword,
+                          textInputAction: _isSignUp
+                              ? TextInputAction.next
+                              : TextInputAction.done,
+                          onSubmitted: _isSignUp ? null : (_) => _submitEmailAuth(),
                           suffix: IconButton(
                             icon: Icon(
                               _obscurePassword
@@ -136,6 +312,22 @@ class _AuthScreenState extends State<AuthScreen> {
                             },
                           ),
                         ),
+                        if (!_isSignUp) ...[
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _isLoading ? null : _handleForgotPassword,
+                              child: const Text(
+                                'Forgot Password?',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.electricPurple,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                         if (_isSignUp) ...[
                           const SizedBox(height: 12),
                           _inputField(
@@ -143,6 +335,8 @@ class _AuthScreenState extends State<AuthScreen> {
                             hint: 'Confirm Password',
                             icon: Icons.lock_rounded,
                             obscure: _obscureConfirm,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _submitEmailAuth(),
                             suffix: IconButton(
                               icon: Icon(
                                 _obscureConfirm
@@ -217,22 +411,32 @@ class _AuthScreenState extends State<AuthScreen> {
                               borderRadius: BorderRadius.circular(24),
                             ),
                             child: ElevatedButton(
-                              onPressed: _submit,
+                              onPressed: _isLoading ? null : _submitEmailAuth,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.transparent,
+                                disabledBackgroundColor: Colors.transparent,
                                 shadowColor: Colors.transparent,
                                 foregroundColor: Colors.white,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(24),
                                 ),
                               ),
-                              child: Text(
-                                _isSignUp ? 'Sign Up' : 'Sign In',
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                              child: _isLoading
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Text(
+                                      _isSignUp ? 'Sign Up' : 'Sign In',
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
@@ -255,10 +459,11 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         const SizedBox(height: 14),
                         OutlinedButton.icon(
-                          onPressed: _submit,
+                          onPressed: _isLoading ? null : _submitGoogleAuth,
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
-                            side: const BorderSide(color: AppColors.lavenderBorder),
+                            backgroundColor: AppColors.softLavender,
+                            side: BorderSide.none,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(24),
                             ),
@@ -282,7 +487,12 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         const SizedBox(height: 14),
                         GestureDetector(
-                          onTap: () => setState(() => _isSignUp = !_isSignUp),
+                          onTap: _isLoading
+                              ? null
+                              : () => setState(() {
+                                    _isSignUp = !_isSignUp;
+                                    _errorMessage = null;
+                                  }),
                           child: RichText(
                             text: TextSpan(
                               style: const TextStyle(
@@ -324,10 +534,17 @@ class _AuthScreenState extends State<AuthScreen> {
     required IconData icon,
     bool obscure = false,
     Widget? suffix,
+    TextInputType? keyboardType,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onSubmitted,
   }) {
     return TextField(
       controller: controller,
       obscureText: obscure,
+      enabled: !_isLoading,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      onSubmitted: onSubmitted,
       style: const TextStyle(fontSize: 13.5, color: AppColors.deepIndigo),
       decoration: InputDecoration(
         hintText: hint,
@@ -339,15 +556,15 @@ class _AuthScreenState extends State<AuthScreen> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.lavenderBorder),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.lavenderBorder),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.electricPurple, width: 1.5),
+          borderSide: BorderSide.none,
         ),
       ),
     );

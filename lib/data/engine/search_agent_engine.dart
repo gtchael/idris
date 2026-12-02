@@ -39,6 +39,323 @@ class SearchAgentEngine {
     return parts.join('\n');
   }
 
+  AgentReport createInitialVisualThinkingReport({
+    required String rawQuery,
+    required bool willUseGemini,
+  }) {
+    return AgentReport(
+      usedAiAgent: willUseGemini,
+      agentEngine: willUseGemini
+          ? 'Gemini 2.5 Flash Visual Detective'
+          : 'Idris Visual Consensus Detective',
+      understoodIntent: rawQuery.trim().isNotEmpty
+          ? 'Identifying picture with note "${rawQuery.trim()}"…'
+          : 'Scanning picture across reverse-image engines & Vision AI…',
+      isThinking: true,
+      statusMessage:
+          'Stage 1: Matching pixels via Lens, Reverse Image, Yandex, Cloud Vision & trace.moe…',
+      traceSteps: const [
+        AgentTraceStep(
+          stage: 'understanding',
+          title: 'Visual reverse-image sweep (Stage 1)',
+          detail:
+              'Scanning exact matches, movie stills, web entities, and anime frames across visual engines.',
+        ),
+      ],
+    );
+  }
+
+  /// Collects and frequency-ranks all entity/tag labels surfaced by Stage 1
+  /// visual search engines (Cloud Vision, Google Lens, Reverse Image, Yandex).
+  static List<String> collectVisualEntities(List<FusedResult> results) {
+    final scores = <String, int>{};
+    final canonicalLabel = <String, String>{};
+
+    void record(String raw, int weight) {
+      final clean = raw.trim();
+      if (clean.length < 2 || clean.length > 80) return;
+      final lower = clean.toLowerCase();
+      if (lower == 'image' ||
+          lower == 'photo' ||
+          lower == 'screenshot' ||
+          lower == 'picture' ||
+          lower == 'film' ||
+          lower == 'movie' ||
+          lower == 'television') {
+        return;
+      }
+      canonicalLabel.putIfAbsent(lower, () => clean);
+      scores[lower] = (scores[lower] ?? 0) + weight;
+    }
+
+    for (final r in results.take(15)) {
+      final rawEntities = r.extraMetadata['visual_entities'];
+      if (rawEntities is List) {
+        for (int i = 0; i < rawEntities.length; i++) {
+          final label = rawEntities[i]?.toString() ?? '';
+          record(label, i == 0 ? 3 : 1);
+        }
+      }
+      if (r.title.contains('(Visual Entity Match)')) {
+        record(r.title.replaceAll('(Visual Entity Match)', ''), 4);
+      }
+    }
+
+    final sorted = scores.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return sorted.map((e) => canonicalLabel[e.key]!).take(15).toList();
+  }
+
+  /// Stage 2 of Visual Detective: sends both the image pixels AND Stage 1
+  /// reverse-image matches/entities to Gemini 2.5 Flash Vision (with offline
+  /// entity-mining fallback) to produce grounded candidate titles for TMDB/Wikipedia.
+  Future<({
+    AgentReport report,
+    DescriptionSearchPlan? verificationPlan,
+    VisualIdentificationResult? visionResult,
+  })> analyzeVisualEvidence({
+    required AgentReport current,
+    required SearchRequest request,
+    required List<FusedResult> stageOneResults,
+    required String? geminiApiKey,
+    required bool geminiEnabled,
+    CancelToken? cancelToken,
+  }) async {
+    final sw = Stopwatch()..start();
+    final visualEntities = collectVisualEntities(stageOneResults);
+
+    VisualIdentificationResult? vision;
+    if (geminiEnabled &&
+        geminiApiKey != null &&
+        geminiApiKey.trim().isNotEmpty) {
+      vision = await _geminiPlanner.identifyVisualFromEvidence(
+        imageBytes: request.effectiveImageBytes,
+        visualSearchResults: stageOneResults,
+        visualEntitiesAndTags: visualEntities,
+        apiKey: geminiApiKey,
+        userPrompt: request.rawQuery,
+        ocrText: request.artifact.ocrText,
+        cancelToken: cancelToken,
+      );
+    }
+    sw.stop();
+
+    if (vision != null &&
+        (vision.directAnswer.isNotEmpty || vision.candidates.isNotEmpty)) {
+      final candidateNames = vision.candidates.map((c) => c.name).toList();
+      final queries = <String>{
+        ...candidateNames,
+        ...vision.verificationQueries,
+      }.where((q) => q.trim().isNotEmpty).take(5).toList();
+
+      final plan = DescriptionSearchPlan(
+        detectedIntent: vision.detectedIntent,
+        usedAiPlanner: true,
+        plannerEngine: 'Gemini 2.5 Flash Vision + Web Grounding',
+        exactDorkQueries: queries,
+        semanticQuery: candidateNames.isNotEmpty
+            ? candidateNames.first
+            : vision.directAnswer,
+        clueTokens: vision.clueTokens.isNotEmpty
+            ? vision.clueTokens
+            : candidateNames,
+        targetSubreddits: const ['tipofmytongue', 'HelpMeFind'],
+        extractedYears: const [],
+        interpretedMeaning: vision.subjectSummary.isNotEmpty
+            ? vision.subjectSummary
+            : vision.directAnswer,
+        candidateNames: candidateNames,
+        verificationQueries: queries,
+        candidates: vision.candidates,
+      );
+
+      final steps = [
+        ...current.traceSteps,
+        AgentTraceStep(
+          stage: 'hypothesizing',
+          title: 'Cross-checked picture with Gemini Vision + reverse-image hits',
+          detail: vision.subjectSummary.isNotEmpty
+              ? vision.subjectSummary
+              : 'Identified ${vision.directAnswer} using visual inspection and ${stageOneResults.length} web matches.',
+          queries: queries,
+          durationMs: sw.elapsedMilliseconds,
+        ),
+      ];
+
+      final updated = current.copyWith(
+        usedAiAgent: true,
+        agentEngine: 'Gemini 2.5 Flash Visual Detective',
+        understoodIntent: vision.subjectSummary.isNotEmpty
+            ? vision.subjectSummary
+            : vision.directAnswer,
+        directAnswer: vision.directAnswer.isNotEmpty ? vision.directAnswer : null,
+        answerExplanation:
+            vision.explanation.isNotEmpty ? vision.explanation : null,
+        answerConfidence: vision.confidence,
+        candidates: vision.candidates,
+        traceSteps: steps,
+        followUpSuggestions: vision.followUpSuggestions,
+        totalRounds: 2,
+        statusMessage: queries.isNotEmpty
+            ? 'Stage 2: Verifying "${queries.first}" on TMDB, Wikipedia & Web…'
+            : 'Finalizing visual verdict…',
+      );
+
+      return (report: updated, verificationPlan: plan, visionResult: vision);
+    }
+
+    // Offline / keyless fallback: use Stage 1 consensus entities & tags
+    if (visualEntities.isNotEmpty) {
+      final fallbackCandidates = visualEntities.take(3).map((name) {
+        return AgentCandidateHypothesis(
+          name: name,
+          kind: 'Visual Entity',
+          rationale: 'Detected across reverse-image engines',
+          confidence: 0.68,
+        );
+      }).toList();
+
+      final plan = DescriptionSearchPlan(
+        detectedIntent: 'movie_tv',
+        usedAiPlanner: false,
+        plannerEngine: 'Visual Entity Consensus',
+        exactDorkQueries: visualEntities.take(3).toList(),
+        semanticQuery: visualEntities.first,
+        clueTokens: visualEntities.take(6).toList(),
+        targetSubreddits: const ['tipofmytongue'],
+        extractedYears: const [],
+        interpretedMeaning: 'Detected visual entity: ${visualEntities.first}',
+        candidateNames: visualEntities.take(3).toList(),
+        verificationQueries: visualEntities.take(3).toList(),
+        candidates: fallbackCandidates,
+      );
+
+      final steps = [
+        ...current.traceSteps,
+        AgentTraceStep(
+          stage: 'hypothesizing',
+          title: 'Extracted visual entity labels from reverse-image hits',
+          detail: 'Top detected entities: ${visualEntities.take(4).join(', ')}.',
+          queries: visualEntities.take(3).toList(),
+          durationMs: sw.elapsedMilliseconds,
+        ),
+      ];
+
+      final updated = current.copyWith(
+        understoodIntent: 'Visual match leads: ${visualEntities.take(3).join(', ')}',
+        candidates: fallbackCandidates,
+        traceSteps: steps,
+        totalRounds: 2,
+        statusMessage:
+            'Stage 2: Verifying "${visualEntities.first}" on TMDB & Wikipedia…',
+      );
+      return (report: updated, verificationPlan: plan, visionResult: null);
+    }
+
+    return (report: current, verificationPlan: null, visionResult: null);
+  }
+
+  /// Finalizes the Visual Detective report after Stage 2 (TMDB / Wikipedia / Web)
+  /// verification completes, prioritizing authoritative verified URLs.
+  AgentReport finalizeVisualReport({
+    required AgentReport current,
+    required VisualIdentificationResult? visionResult,
+    required List<FusedResult> allResults,
+    required int totalRounds,
+  }) {
+    final verifiedCandidates =
+        _verifyCandidatesAgainstHits(current.candidates, allResults);
+
+    final candidateLowers = verifiedCandidates
+        .map((c) => c.name.trim().toLowerCase())
+        .where((n) => n.length >= 2)
+        .toList();
+
+    // Rank authoritative URLs matching the identified title (TMDB, Wikipedia, IMDb, AniList)
+    final verifiedUrls = <String>[];
+    final authoritativeDomains = [
+      'themoviedb.org',
+      'imdb.com',
+      'wikipedia.org',
+      'anilist.co',
+      'myanimelist.net',
+      'steampowered.com',
+    ];
+
+    for (final r in allResults) {
+      if (r.isSpamDemoted) continue;
+      final titleLower = r.title.toLowerCase();
+      final matchesCand = candidateLowers.any((c) => titleLower.contains(c));
+      final isAuthDomain = authoritativeDomains.any((d) => r.domain.contains(d));
+      if (matchesCand && isAuthDomain) {
+        verifiedUrls.add(r.canonicalUrl);
+      }
+    }
+    for (final r in allResults) {
+      if (r.isSpamDemoted || verifiedUrls.contains(r.canonicalUrl)) continue;
+      final titleLower = r.title.toLowerCase();
+      if (candidateLowers.any((c) => titleLower.contains(c))) {
+        verifiedUrls.add(r.canonicalUrl);
+      }
+      if (verifiedUrls.length >= 6) break;
+    }
+
+    final primaryUrl = verifiedUrls.isNotEmpty
+        ? verifiedUrls.first
+        : (allResults.isNotEmpty ? allResults.first.canonicalUrl : null);
+
+    final topNonSpam = allResults.where((r) => !r.isSpamDemoted).toList();
+    final fallbackHit = topNonSpam.isNotEmpty
+        ? topNonSpam.first
+        : (allResults.isNotEmpty ? allResults.first : null);
+
+    final directAnswer = (visionResult != null &&
+            visionResult.directAnswer.trim().isNotEmpty)
+        ? visionResult.directAnswer.trim()
+        : (current.directAnswer ??
+            fallbackHit?.title.replaceAll(' — Wikipedia', '').trim() ??
+            'No definitive visual match found');
+
+    final explanation = (visionResult != null &&
+            visionResult.explanation.trim().isNotEmpty)
+        ? visionResult.explanation.trim()
+        : (current.answerExplanation ??
+            (fallbackHit != null
+                ? 'Top visual match from ${fallbackHit.matchedByProviderNames.join(', ')} (${fallbackHit.confidenceScore.toStringAsFixed(0)}% confidence).'
+                : 'Try cropping closely onto the main character, poster, or object and running Deep Dive again.'));
+
+    final confidence = visionResult != null
+        ? (verifiedUrls.isNotEmpty
+            ? (visionResult.confidence + 0.08).clamp(0.0, 0.98)
+            : visionResult.confidence)
+        : (fallbackHit != null
+            ? (fallbackHit.confidenceScore / 100.0).clamp(0.25, 0.95)
+            : 0.0);
+
+    final steps = [
+      ...current.traceSteps,
+      AgentTraceStep(
+        stage: 'synthesizing',
+        title: 'Verified visual match & synthesized verdict',
+        detail:
+            'Cross-checked ${allResults.length} visual & database results (${verifiedUrls.length} authoritative match(es) linked).',
+      ),
+    ];
+
+    return current.copyWith(
+      directAnswer: directAnswer,
+      answerExplanation: explanation,
+      answerConfidence: confidence,
+      primaryVerifiedUrl: primaryUrl,
+      candidates: verifiedCandidates,
+      traceSteps: steps,
+      agentVerifiedUrls: verifiedUrls,
+      totalRounds: totalRounds,
+      isThinking: false,
+      clearStatusMessage: true,
+    );
+  }
+
   AgentReport createInitialThinkingReport({
     required String rawQuery,
     required bool willUseGemini,

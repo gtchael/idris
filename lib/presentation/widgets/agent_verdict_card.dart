@@ -34,11 +34,6 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
     final cardBg = isDark ? const Color(0xFF1A1430) : Colors.white;
     final elevatedBg =
         isDark ? const Color(0xFF251D42) : AppColors.softLavender;
-    final borderColor = r.isThinking
-        ? AppColors.electricCobalt.withValues(alpha: 0.65)
-        : (r.usedAiAgent
-            ? AppColors.royalPurple.withValues(alpha: 0.7)
-            : (isDark ? const Color(0xFF332859) : AppColors.lavenderBorder));
     final textPrimary = isDark ? Colors.white : AppColors.deepIndigo;
     final textSecondary =
         isDark ? const Color(0xFFB8AEE0) : AppColors.lightTextSecondary;
@@ -50,7 +45,6 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor, width: 1.3),
         boxShadow: [
           BoxShadow(
             color: AppColors.royalPurple.withValues(alpha: isDark ? 0.2 : 0.09),
@@ -183,9 +177,6 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
               decoration: BoxDecoration(
                 color: AppColors.signalEmerald.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.signalEmerald.withValues(alpha: 0.35),
-                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,11 +236,10 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          backgroundColor:
+                              AppColors.signalEmerald.withValues(alpha: 0.14),
                           foregroundColor: AppColors.signalEmerald,
-                          side: BorderSide(
-                            color:
-                                AppColors.signalEmerald.withValues(alpha: 0.5),
-                          ),
+                          side: BorderSide.none,
                           visualDensity: VisualDensity.compact,
                         ),
                         onPressed: () => _openUrl(r.primaryVerifiedUrl!),
@@ -298,11 +288,6 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
                             ? AppColors.signalEmerald.withValues(alpha: 0.14)
                             : elevatedBg,
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: cand.verifiedBySearch
-                              ? AppColors.signalEmerald.withValues(alpha: 0.45)
-                              : borderColor,
-                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -367,7 +352,7 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
                       style: TextStyle(fontSize: 11.5, color: textPrimary),
                     ),
                     backgroundColor: elevatedBg,
-                    side: BorderSide(color: borderColor),
+                    side: BorderSide.none,
                     onPressed: () => widget.onRunFollowUp!(suggestion),
                   ),
               ],

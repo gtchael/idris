@@ -68,12 +68,6 @@ class KeyframePickerModal extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: kf.selected
-                            ? AppColors.electricCobalt
-                            : theme.dividerColor,
-                        width: kf.selected ? 2 : 1,
-                      ),
                     ),
                     child: Stack(
                       fit: StackFit.expand,

@@ -49,7 +49,13 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.darkBorder, width: 1),
+          side: BorderSide.none,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          side: BorderSide.none,
+          backgroundColor: AppColors.darkSurfaceElevated,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -61,18 +67,15 @@ abstract final class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.darkBorder),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.darkBorder),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(
-            color: AppColors.electricCobalt,
-            width: 1.5,
-          ),
+          borderSide: BorderSide.none,
         ),
         hintStyle: textTheme.bodyMedium?.copyWith(
           color: AppColors.darkTextMuted,
@@ -109,7 +112,7 @@ abstract final class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.darkSurface,
         selectedColor: AppColors.electricCobalt.withValues(alpha: 0.2),
-        side: const BorderSide(color: AppColors.darkBorder),
+        side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelStyle: textTheme.labelMedium!,
       ),
@@ -166,7 +169,13 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.lightBorder, width: 1),
+          side: BorderSide.none,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          side: BorderSide.none,
+          backgroundColor: AppColors.lightSurfaceElevated,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -178,18 +187,15 @@ abstract final class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(
-            color: AppColors.electricCobalt,
-            width: 1.5,
-          ),
+          borderSide: BorderSide.none,
         ),
         hintStyle: textTheme.bodyMedium?.copyWith(
           color: AppColors.lightTextMuted,
@@ -226,7 +232,7 @@ abstract final class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.lightSurface,
         selectedColor: AppColors.electricCobalt.withValues(alpha: 0.14),
-        side: const BorderSide(color: AppColors.lightBorder),
+        side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         labelStyle: textTheme.labelMedium!,
       ),

@@ -76,9 +76,6 @@ class _ModalityPill extends StatelessWidget {
     final bgColor = isSelected
         ? AppColors.electricCobalt
         : (isDark ? AppColors.darkSurface : AppColors.lightSurface);
-    final borderColor = isSelected
-        ? AppColors.electricCobalt
-        : (isDark ? AppColors.darkBorder : AppColors.lightBorder);
     final fgColor = isSelected
         ? Colors.white
         : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary);
@@ -93,7 +90,6 @@ class _ModalityPill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: borderColor),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

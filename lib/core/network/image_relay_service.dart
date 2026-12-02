@@ -18,9 +18,10 @@ class ImageRelayService {
   /// if all relays fail.
   /// Priority:
   /// 1. Optional user-supplied free ImgBB key (`expiration=600` seconds / 10 min)
-  /// 2. `tmpfiles.org` anonymous 60-minute ephemeral upload
-  /// 3. `litterbox.catbox.moe` anonymous 1-hour ephemeral upload
-  /// 4. `0x0.st` anonymous ephemeral upload
+  /// 2. `uguu.se` anonymous 3-hour direct image host (works cleanly with Google Lens & Yandex)
+  /// 3. `tmpfiles.org` anonymous 60-minute ephemeral upload
+  /// 4. `litterbox.catbox.moe` anonymous 1-hour ephemeral upload
+  /// 5. `0x0.st` anonymous ephemeral upload
   Future<String?> uploadEphemeralImage({
     required Uint8List imageBytes,
     String fileName = 'query.jpg',
@@ -51,7 +52,29 @@ class ImageRelayService {
       } catch (_) {}
     }
 
-    // 2. tmpfiles.org (60-minute auto-expiring file host)
+    // 2. uguu.se (3-hour auto-expiring direct image host — accepted by Google Lens & Yandex)
+    try {
+      final form = FormData.fromMap({
+        'files[]': MultipartFile.fromBytes(imageBytes, filename: fileName),
+      });
+      final resp = await _client.dio.post<dynamic>(
+        'https://uguu.se/upload',
+        data: form,
+        cancelToken: cancelToken,
+      );
+      final map = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : jsonDecode(resp.data.toString()) as Map<String, dynamic>;
+      final files = map['files'] as List?;
+      if (files != null && files.isNotEmpty) {
+        final directUrl = ((files.first as Map)['url'] as String? ?? '').trim();
+        if (directUrl.startsWith('https://')) {
+          return directUrl;
+        }
+      }
+    } catch (_) {}
+
+    // 3. tmpfiles.org fallback (60-minute auto-expiring file host)
     try {
       final form = FormData.fromMap({
         'file': MultipartFile.fromBytes(imageBytes, filename: fileName),

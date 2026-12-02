@@ -37,7 +37,7 @@ class ProviderCatalogEntry {
   });
 }
 
-/// Complete catalog of all 29 engines/planners integrated in Idris.
+/// Complete catalog of all 25 engines/planners integrated in Idris.
 abstract final class ProviderCatalog {
   static const List<ProviderCatalogEntry> entries = [
     // =========================================================================
@@ -302,45 +302,26 @@ abstract final class ProviderCatalog {
         SearchModality.pdf,
       ],
     ),
-    ProviderCatalogEntry(
-      id: 'searxng',
-      name: 'SearXNG Metasearch Instance',
-      subtitle: 'Self-hosted or public JSON-enabled SearXNG metasearch endpoint',
-      group: ProviderTierGroup.keyless,
-      requiresKey: true,
-      envVarName: 'SEARXNG_BASE_URL',
-      freeTierQuota: 'Unlimited on self-hosted Docker SearXNG (`format=json`)',
-      signupUrl: 'https://docs.searxng.org/',
-      keyHint: 'Paste SearXNG instance URL (e.g. http://10.0.2.2:8080)',
-      setupInstructions:
-          'Paste the base URL of any SearXNG instance that has `json` enabled under `search.formats` in settings.yml.',
-      modalities: [
-        SearchModality.description,
-        SearchModality.image,
-        SearchModality.video,
-        SearchModality.pdf,
-        SearchModality.document,
-        SearchModality.exactText,
-      ],
-    ),
 
     // =========================================================================
     // GROUP B: FREE-TIER API KEY PROVIDERS (UNLOCKED IN PROVIDER VAULT)
     // =========================================================================
     ProviderCatalogEntry(
       id: 'gemini_planner',
-      name: 'Google Gemini AI Studio (Detective Agent)',
-      subtitle: 'Powers full Reverse-Search Detective Agent: intent understanding, candidate hypotheses, Round 2 pivots & verdict synthesis',
+      name: 'Google Gemini Vision & Detective Agent',
+      subtitle: 'Powers multimodal picture identification (movies, shows, scenes, objects) & Reverse-Search Detective Agent reasoning',
       group: ProviderTierGroup.freeTierKeyed,
       requiresKey: true,
       envVarName: 'GEMINI_API_KEY',
-      freeTierQuota: 'Free daily requests via Google AI Studio (no billing required)',
+      freeTierQuota: 'Free daily requests via Google AI Studio / Vertex Express',
       signupUrl: 'https://aistudio.google.com/app/apikey',
-      keyHint: 'AIzaSy...',
+      keyHint: 'AIzaSy... or AQ....',
       setupInstructions:
-          'Sign in to Google AI Studio -> click "Create API key" -> paste key here to unlock full Gemini Detective Agent reasoning, candidate guessing, and evidence verification.',
+          'Paste a Google AI Studio (`AIza...`) or Vertex Express (`AQ....`) API key to unlock Gemini 2.5 Flash Vision identification & Detective Agent verification.',
       modalities: [
         SearchModality.description,
+        SearchModality.image,
+        SearchModality.video,
       ],
     ),
     ProviderCatalogEntry(
@@ -382,38 +363,34 @@ abstract final class ProviderCatalog {
       ],
     ),
     ProviderCatalogEntry(
-      id: 'serper',
-      name: 'Serper.dev (Google SERP/Images/Scholar)',
-      subtitle: 'Blazing-fast Google Web, Images & Scholar JSON results',
-      group: ProviderTierGroup.freeTierKeyed,
-      requiresKey: true,
-      envVarName: 'SERPER_API_KEY',
-      freeTierQuota: '2,500 free queries on signup (no credit card required)',
-      signupUrl: 'https://serper.dev/api-key',
-      keyHint: 'Serper hex API key',
-      setupInstructions:
-          'Sign up at serper.dev -> open API Key tab -> copy key and paste here.',
-      modalities: [
-        SearchModality.description,
-        SearchModality.image,
-        SearchModality.video,
-        SearchModality.pdf,
-        SearchModality.document,
-        SearchModality.exactText,
-      ],
-    ),
-    ProviderCatalogEntry(
       id: 'serpapi_lens',
       name: 'SerpApi · Google Lens',
-      subtitle: 'Reverse visual lookup for objects, products, screenshots, logos & landmarks',
+      subtitle: 'Reverse visual lookup (exact + visual matches) for scenes, objects, posters & landmarks',
       group: ProviderTierGroup.freeTierKeyed,
       requiresKey: true,
       envVarName: 'SERPAPI_KEY',
       freeTierQuota: '100–250 free searches/month on Free Plan',
       signupUrl: 'https://serpapi.com/manage-api-key',
-      keyHint: 'SerpApi secret key (shared with Yandex)',
+      keyHint: 'SerpApi secret key (shared with Reverse Image & Yandex)',
       setupInstructions:
           'Register free at serpapi.com -> copy your private API key. Requires Ephemeral Image Relay ON (or image URL) for local photos.',
+      modalities: [
+        SearchModality.image,
+        SearchModality.video,
+      ],
+    ),
+    ProviderCatalogEntry(
+      id: 'serpapi_reverse_image',
+      name: 'SerpApi · Google Reverse Image',
+      subtitle: 'Finds exact movie-still sites (IMDb, FilmGrab, Reddit), Knowledge Graph & Best Guess labels',
+      group: ProviderTierGroup.freeTierKeyed,
+      requiresKey: true,
+      envVarName: 'SERPAPI_KEY',
+      freeTierQuota: '100–250 free searches/month (shares SerpApi key)',
+      signupUrl: 'https://serpapi.com/manage-api-key',
+      keyHint: 'SerpApi secret key',
+      setupInstructions:
+          'Uses the same SerpApi key as Google Lens & Yandex. Requires Ephemeral Image Relay ON (or image URL) for local photos.',
       modalities: [
         SearchModality.image,
         SearchModality.video,
@@ -458,23 +435,6 @@ abstract final class ProviderCatalog {
       ],
     ),
     ProviderCatalogEntry(
-      id: 'saucenao',
-      name: 'SauceNAO Artwork & Manga',
-      subtitle: 'Specialized reverse image search for digital art, Pixiv, manga & fanart',
-      group: ProviderTierGroup.freeTierKeyed,
-      requiresKey: true,
-      envVarName: 'SAUCENAO_API_KEY',
-      freeTierQuota: '100 free image searches per 24 hours (no card)',
-      signupUrl: 'https://saucenao.com/user.php?page=search-api',
-      keyHint: 'SauceNAO 40-char hex key',
-      setupInstructions:
-          'Create a free account on saucenao.com -> Account -> api -> copy your `api_key`. Uploads bytes directly without needing an image relay!',
-      modalities: [
-        SearchModality.image,
-        SearchModality.video,
-      ],
-    ),
-    ProviderCatalogEntry(
       id: 'google_vision',
       name: 'Google Cloud Vision (Web Detection)',
       subtitle: 'Official public web image matching: full/partial visual matches & best-guess labels',
@@ -492,44 +452,6 @@ abstract final class ProviderCatalog {
       ],
     ),
     ProviderCatalogEntry(
-      id: 'semantic_scholar',
-      name: 'Semantic Scholar Academic Graph',
-      subtitle: 'AI-powered academic paper search, TL;DRs, citation counts & open-access PDFs',
-      group: ProviderTierGroup.freeTierKeyed,
-      requiresKey: true,
-      envVarName: 'SEMANTIC_SCHOLAR_API_KEY',
-      freeTierQuota: 'Free dedicated API key (1–10 req/sec)',
-      signupUrl: 'https://www.semanticscholar.org/product/api#api-key',
-      keyHint: 'Semantic Scholar x-api-key',
-      setupInstructions:
-          'Request a free Semantic Scholar API key (or paste key) to unlock dedicated rate limits for PDF & paper search.',
-      modalities: [
-        SearchModality.pdf,
-        SearchModality.document,
-        SearchModality.description,
-        SearchModality.exactText,
-      ],
-    ),
-    ProviderCatalogEntry(
-      id: 'core_ac',
-      name: 'CORE Open-Access PDFs',
-      subtitle: 'Full-text search across 300M+ open-access repository papers & theses',
-      group: ProviderTierGroup.freeTierKeyed,
-      requiresKey: true,
-      envVarName: 'CORE_API_KEY',
-      freeTierQuota: 'Free personal/research API key',
-      signupUrl: 'https://core.ac.uk/services/api',
-      keyHint: 'CORE v3 Bearer API key',
-      setupInstructions:
-          'Register free at core.ac.uk/services/api -> receive API key by email -> paste here.',
-      modalities: [
-        SearchModality.pdf,
-        SearchModality.document,
-        SearchModality.description,
-        SearchModality.exactText,
-      ],
-    ),
-    ProviderCatalogEntry(
       id: 'tmdb',
       name: 'TMDB (Movie & TV Detective)',
       subtitle: 'Matches remembered film/TV titles, cast, keywords & plot clues',
@@ -543,6 +465,7 @@ abstract final class ProviderCatalog {
           'Create free account on themoviedb.org -> Settings -> API -> copy either v3 API Key or v4 Read Access Token.',
       modalities: [
         SearchModality.description,
+        SearchModality.image,
         SearchModality.video,
         SearchModality.exactText,
       ],

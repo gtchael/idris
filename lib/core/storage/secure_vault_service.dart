@@ -16,23 +16,27 @@ class SecureVaultService {
   static const String _imgbbKeyName = 'idris_api_key_imgbb';
   static const String _themeModeKey = 'idris_theme_mode';
 
-  /// Compile-time `--dart-define` fallbacks for zero-touch developer testing.
+  /// Compile-time TMDB credentials (pass via `--dart-define-from-file=dart_defines.json`).
+  static const String defaultTmdbApiKey = String.fromEnvironment('TMDB_API_KEY');
+  static const String defaultTmdbReadAccessToken =
+      String.fromEnvironment('TMDB_READ_ACCESS_TOKEN');
+
+  /// Compile-time `--dart-define` fallbacks for local development (`dart_defines.json`).
   static const Map<String, String> _dartDefineKeys = {
     'openverse': String.fromEnvironment('OPENVERSE_TOKEN'),
     'trace_moe': String.fromEnvironment('TRACE_MOE_API_KEY'),
     'openalex': String.fromEnvironment('OPENALEX_EMAIL'),
-    'searxng': String.fromEnvironment('SEARXNG_BASE_URL'),
-    'serper': String.fromEnvironment('SERPER_API_KEY'),
     'serpapi_lens': String.fromEnvironment('SERPAPI_KEY'),
+    'serpapi_reverse_image': String.fromEnvironment('SERPAPI_KEY'),
     'serpapi_yandex': String.fromEnvironment('SERPAPI_KEY'),
     'tavily': String.fromEnvironment('TAVILY_API_KEY'),
     'exa': String.fromEnvironment('EXA_API_KEY'),
     'brave_search': String.fromEnvironment('BRAVE_API_KEY'),
-    'saucenao': String.fromEnvironment('SAUCENAO_API_KEY'),
     'google_vision': String.fromEnvironment('GOOGLE_VISION_API_KEY'),
-    'semantic_scholar': String.fromEnvironment('SEMANTIC_SCHOLAR_API_KEY'),
-    'core_ac': String.fromEnvironment('CORE_API_KEY'),
-    'tmdb': String.fromEnvironment('TMDB_API_KEY'),
+    'tmdb': String.fromEnvironment(
+      'TMDB_READ_ACCESS_TOKEN',
+      defaultValue: String.fromEnvironment('TMDB_API_KEY'),
+    ),
     'audd': String.fromEnvironment('AUDD_API_KEY'),
     'github_search': String.fromEnvironment('GITHUB_PAT'),
     'firecrawl': String.fromEnvironment('FIRECRAWL_API_KEY'),
@@ -46,13 +50,14 @@ class SecureVaultService {
       if (stored != null && stored.trim().isNotEmpty) {
         return stored.trim();
       }
-      // Share SerpApi key across Google Lens and Yandex if user pasted into either one
-      if (providerId == 'serpapi_lens') {
-        final alt = await _secureStorage.read(key: '${_keyPrefix}serpapi_yandex');
-        if (alt != null && alt.trim().isNotEmpty) return alt.trim();
-      } else if (providerId == 'serpapi_yandex') {
-        final alt = await _secureStorage.read(key: '${_keyPrefix}serpapi_lens');
-        if (alt != null && alt.trim().isNotEmpty) return alt.trim();
+      // Share SerpApi key across Google Lens, Reverse Image, and Yandex
+      const serpIds = {'serpapi_lens', 'serpapi_reverse_image', 'serpapi_yandex'};
+      if (serpIds.contains(providerId)) {
+        for (final altId in serpIds) {
+          if (altId == providerId) continue;
+          final alt = await _secureStorage.read(key: '$_keyPrefix$altId');
+          if (alt != null && alt.trim().isNotEmpty) return alt.trim();
+        }
       }
     } catch (_) {}
 

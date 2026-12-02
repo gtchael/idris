@@ -36,10 +36,6 @@ class _ConsensusHeroCardState extends State<ConsensusHeroCard> {
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: badgeColor.withValues(alpha: 0.65),
-          width: 1.4,
-        ),
       ),
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -57,7 +53,6 @@ class _ConsensusHeroCardState extends State<ConsensusHeroCard> {
                 decoration: BoxDecoration(
                   color: badgeColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: badgeColor.withValues(alpha: 0.45)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -213,6 +208,12 @@ class _ConsensusHeroCardState extends State<ConsensusHeroCard> {
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide.none,
+                  backgroundColor: isDark
+                      ? AppColors.darkSurfaceElevated
+                      : AppColors.lightSurfaceElevated,
+                ),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: r.canonicalUrl));
                   ScaffoldMessenger.of(context).showSnackBar(

@@ -26,15 +26,24 @@ class TmdbProvider implements SearchProvider {
   @override
   Set<SearchModality> get supportedModalities => const {
         SearchModality.description,
+        SearchModality.image,
         SearchModality.video,
         SearchModality.exactText,
       };
 
   @override
-  double get trustWeight => 1.2;
+  double get trustWeight => 1.3;
 
   @override
   bool get supportsFastSweep => false;
+
+  static String _cleanTitleForTmdb(String raw) {
+    return raw
+        .replaceAll(RegExp(r'\s*\((?:19|20)\d{2}\)\s*'), ' ')
+        .replaceAll(RegExp(r'\s*[·—-]\s*(?:Film|Movie|TV Series|TV Show|Anime).*$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
 
   @override
   Future<List<ProviderResult>> search(
@@ -43,10 +52,17 @@ class TmdbProvider implements SearchProvider {
     CancelToken? cancelToken,
   }) async {
     final key = apiKey?.trim() ?? '';
-    final queries = <String>[
+    final rawCandidates = <String>[
       ...request.candidateQueries.take(3),
-      if (request.candidateQueries.isEmpty) request.primaryQuery,
-    ].where((q) => q.trim().isNotEmpty).toSet().toList();
+      if (request.candidateQueries.isEmpty &&
+          request.modality != SearchModality.image)
+        request.primaryQuery,
+    ];
+    final queries = rawCandidates
+        .map(_cleanTitleForTmdb)
+        .where((q) => q.length >= 2)
+        .toSet()
+        .toList();
     if (key.isEmpty || queries.isEmpty) return const [];
 
     final isBearer = key.length > 45;

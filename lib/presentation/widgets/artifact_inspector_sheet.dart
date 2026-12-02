@@ -117,6 +117,7 @@ class ArtifactInspectorSheet extends StatelessWidget {
                       for (final clue in a.searchPlan!.clueTokens)
                         Chip(
                           visualDensity: VisualDensity.compact,
+                          side: BorderSide.none,
                           label: Text(clue),
                         ),
                     ],
@@ -155,8 +156,10 @@ class ArtifactInspectorSheet extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
+                    color: theme.brightness == Brightness.dark
+                        ? AppColors.darkSurfaceElevated
+                        : AppColors.lightSurfaceElevated,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: theme.dividerColor),
                   ),
                   child: SelectableText(
                     a.ocrText!,
