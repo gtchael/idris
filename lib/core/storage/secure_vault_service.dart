@@ -1,11 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// On-device encrypted API key vault (`flutter_secure_storage`) with automatic
-/// `--dart-define` compile-time fallback and local toggle persistence.
+/// `--dart-define` and local untracked `assets/local_config/keys.json` fallback.
 class SecureVaultService {
   final FlutterSecureStorage _secureStorage;
+  Map<String, String>? _localAssetKeys;
+  bool _localAssetLoaded = false;
 
   SecureVaultService({FlutterSecureStorage? secureStorage})
       : _secureStorage = secureStorage ?? const FlutterSecureStorage();
@@ -44,6 +49,42 @@ class SecureVaultService {
     'imgbb': String.fromEnvironment('IMGBB_API_KEY'),
   };
 
+  Future<Map<String, String>> _loadLocalAssetKeys() async {
+    if (_localAssetLoaded) return _localAssetKeys ?? const {};
+    _localAssetLoaded = true;
+    try {
+      final raw = await rootBundle.loadString('assets/local_config/keys.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      String pick(String envKey) => (decoded[envKey]?.toString() ?? '').trim();
+      final tmdbToken = pick('TMDB_READ_ACCESS_TOKEN');
+      final tmdbKey = pick('TMDB_API_KEY');
+      final serpKey = pick('SERPAPI_KEY');
+
+      _localAssetKeys = {
+        'openverse': pick('OPENVERSE_TOKEN'),
+        'trace_moe': pick('TRACE_MOE_API_KEY'),
+        'openalex': pick('OPENALEX_EMAIL'),
+        'serpapi_lens': serpKey,
+        'serpapi_reverse_image': serpKey,
+        'serpapi_yandex': serpKey,
+        'tavily': pick('TAVILY_API_KEY'),
+        'exa': pick('EXA_API_KEY'),
+        'brave_search': pick('BRAVE_API_KEY'),
+        'google_vision': pick('GOOGLE_VISION_API_KEY'),
+        'tmdb': tmdbToken.isNotEmpty ? tmdbToken : tmdbKey,
+        'audd': pick('AUDD_API_KEY'),
+        'github_search': pick('GITHUB_PAT'),
+        'firecrawl': pick('FIRECRAWL_API_KEY'),
+        'gemini_planner': pick('GEMINI_API_KEY'),
+        'imgbb': pick('IMGBB_API_KEY'),
+      };
+    } catch (_) {
+      _localAssetKeys = const {};
+    }
+    return _localAssetKeys ?? const {};
+  }
+
   Future<String?> getApiKey(String providerId) async {
     try {
       final stored = await _secureStorage.read(key: '$_keyPrefix$providerId');
@@ -64,6 +105,12 @@ class SecureVaultService {
     final envVal = _dartDefineKeys[providerId];
     if (envVal != null && envVal.trim().isNotEmpty) {
       return envVal.trim();
+    }
+
+    final localKeys = await _loadLocalAssetKeys();
+    final localVal = localKeys[providerId];
+    if (localVal != null && localVal.trim().isNotEmpty) {
+      return localVal.trim();
     }
     return null;
   }

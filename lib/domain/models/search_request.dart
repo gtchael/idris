@@ -153,6 +153,12 @@ class SearchRequest {
     if (selectedFrames.isNotEmpty) {
       return selectedFrames.first.bytes;
     }
+    if (artifact.keyframes.isNotEmpty) {
+      return artifact.keyframes.first.bytes;
+    }
+    if (modality == SearchModality.video && artifact.primaryBytes != null) {
+      return artifact.primaryBytes;
+    }
     return null;
   }
 

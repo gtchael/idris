@@ -14,6 +14,24 @@ class ImageRelayService {
 
   ImageRelayService(this._client);
 
+  /// Ensures uploaded keyframe/image bytes always carry an image extension
+  /// (e.g. converts `clip.mp4` -> `clip_frame.jpg`) so Google Lens & Yandex accept the URL.
+  static String normalizeImageFileName(String rawName) {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return 'query.jpg';
+    final lower = trimmed.toLowerCase();
+    if (lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.webp')) {
+      return trimmed;
+    }
+    final dotIdx = trimmed.lastIndexOf('.');
+    final stem = dotIdx > 0 ? trimmed.substring(0, dotIdx) : trimmed;
+    final safeStem = stem.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    return '${safeStem.isEmpty ? 'query' : safeStem}_frame.jpg';
+  }
+
   /// Uploads [imageBytes] ephemerally and returns a direct image URL, or `null`
   /// if all relays fail.
   /// Priority:
@@ -28,6 +46,7 @@ class ImageRelayService {
     String? imgbbApiKey,
     CancelToken? cancelToken,
   }) async {
+    final safeFileName = normalizeImageFileName(fileName);
     // 1. Optional ImgBB with 10-minute auto-delete
     if (imgbbApiKey != null && imgbbApiKey.trim().isNotEmpty) {
       try {
@@ -55,7 +74,7 @@ class ImageRelayService {
     // 2. uguu.se (3-hour auto-expiring direct image host — accepted by Google Lens & Yandex)
     try {
       final form = FormData.fromMap({
-        'files[]': MultipartFile.fromBytes(imageBytes, filename: fileName),
+        'files[]': MultipartFile.fromBytes(imageBytes, filename: safeFileName),
       });
       final resp = await _client.dio.post<dynamic>(
         'https://uguu.se/upload',
@@ -77,7 +96,7 @@ class ImageRelayService {
     // 3. tmpfiles.org fallback (60-minute auto-expiring file host)
     try {
       final form = FormData.fromMap({
-        'file': MultipartFile.fromBytes(imageBytes, filename: fileName),
+        'file': MultipartFile.fromBytes(imageBytes, filename: safeFileName),
       });
       final resp = await _client.dio.post<dynamic>(
         'https://tmpfiles.org/api/v1/upload',
@@ -101,7 +120,8 @@ class ImageRelayService {
       final form = FormData.fromMap({
         'reqtype': 'fileupload',
         'time': '1h',
-        'fileToUpload': MultipartFile.fromBytes(imageBytes, filename: fileName),
+        'fileToUpload':
+            MultipartFile.fromBytes(imageBytes, filename: safeFileName),
       });
       final resp = await _client.dio.post<String>(
         'https://litterbox.catbox.moe/resources/internals/api.php',
@@ -118,7 +138,7 @@ class ImageRelayService {
     // 4. 0x0.st fallback
     try {
       final form = FormData.fromMap({
-        'file': MultipartFile.fromBytes(imageBytes, filename: fileName),
+        'file': MultipartFile.fromBytes(imageBytes, filename: safeFileName),
       });
       final resp = await _client.dio.post<String>(
         'https://0x0.st',

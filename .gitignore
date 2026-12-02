@@ -49,5 +49,6 @@ app.*.map.json
 
 # Local API keys / secrets
 dart_defines.json
+assets/local_config/keys.json
 .env
 .env.*

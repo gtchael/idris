@@ -276,6 +276,13 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                           isDense: true,
                         ),
                       ),
+                      if (ws.isPreprocessing) ...[
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: const LinearProgressIndicator(minHeight: 3),
+                        ),
+                      ],
                       if (ws.artifact.hasAnyAttachment) ...[
                         const SizedBox(height: 10),
                         Container(
@@ -290,15 +297,35 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.attachment_rounded,
-                                size: 15,
-                                color: accentPurple,
-                              ),
-                              const SizedBox(width: 6),
+                              if (ws.artifact.primaryBytes != null) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.memory(
+                                    ws.artifact.primaryBytes!,
+                                    width: 26,
+                                    height: 26,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Icon(
+                                      Icons.attachment_rounded,
+                                      size: 15,
+                                      color: accentPurple,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                              ] else ...[
+                                Icon(
+                                  Icons.attachment_rounded,
+                                  size: 15,
+                                  color: accentPurple,
+                                ),
+                                const SizedBox(width: 6),
+                              ],
                               Flexible(
                                 child: Text(
-                                  '${ws.modality.pillLabel} Attached',
+                                  ws.artifact.keyframes.isNotEmpty
+                                      ? '${ws.modality.pillLabel} Attached (${ws.artifact.keyframes.length} ${ws.artifact.keyframes.length == 1 ? 'frame' : 'frames'})'
+                                      : '${ws.modality.pillLabel} Attached',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

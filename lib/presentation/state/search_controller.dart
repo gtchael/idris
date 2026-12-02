@@ -261,10 +261,49 @@ class SearchController extends Notifier<SearchWorkspaceState> {
 
   Future<void> pickVideo() async {
     try {
-      final picked = await _imagePicker.pickVideo(
-        source: ImageSource.gallery,
-      );
-      if (picked == null) return;
+      String? filePath;
+      Uint8List? bytes;
+      String? fileName;
+
+      // Use FilePicker on Web and Desktop for reliable video selection across
+      // mp4/mov/webm/mkv, and ImagePicker gallery on Android/iOS.
+      final useFilePicker = kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux;
+
+      if (useFilePicker) {
+        final file = await FilePicker.pickFile(
+          type: FileType.custom,
+          allowedExtensions: const [
+            'mp4',
+            'mov',
+            'webm',
+            'mkv',
+            'm4v',
+            'avi',
+            '3gp',
+            'ogg',
+          ],
+        );
+        if (file == null) return;
+        fileName = file.name;
+        if (kIsWeb) {
+          bytes = await file.readAsBytes();
+        } else {
+          filePath = file.path;
+          if (filePath == null || filePath.isEmpty) {
+            bytes = await file.readAsBytes();
+          }
+        }
+      } else {
+        final picked = await _imagePicker.pickVideo(
+          source: ImageSource.gallery,
+        );
+        if (picked == null) return;
+        filePath = picked.path;
+        fileName = picked.name;
+      }
 
       state = state.copyWith(
         modality: SearchModality.video,
@@ -272,21 +311,28 @@ class SearchController extends Notifier<SearchWorkspaceState> {
         statusBanner: 'Extracting video keyframes & running frame OCR...',
       );
 
-      Uint8List? bytes;
-      if (kIsWeb) {
-        bytes = await picked.readAsBytes();
-      }
-
       final processed = await ref.read(videoPreprocessorProvider).processVideo(
-            filePath: kIsWeb ? null : picked.path,
+            filePath: filePath,
             rawBytes: bytes,
-            fileName: picked.name,
+            fileName: fileName,
           );
+
+      if (processed.keyframes.isEmpty && processed.primaryBytes == null) {
+        final label = fileName.isNotEmpty ? fileName : 'this video';
+        state = state.copyWith(
+          artifact: processed,
+          isPreprocessing: false,
+          statusBanner:
+              'Could not extract frames from $label. Try an MP4/WebM clip or upload a screenshot.',
+        );
+        return;
+      }
 
       state = state.copyWith(
         artifact: processed,
         isPreprocessing: false,
-        clearStatusBanner: true,
+        statusBanner:
+            'Extracted ${processed.keyframes.length} video keyframe${processed.keyframes.length == 1 ? '' : 's'} — ready to search.',
       );
     } catch (e) {
       state = state.copyWith(

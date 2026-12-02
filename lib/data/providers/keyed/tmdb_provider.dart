@@ -55,7 +55,8 @@ class TmdbProvider implements SearchProvider {
     final rawCandidates = <String>[
       ...request.candidateQueries.take(3),
       if (request.candidateQueries.isEmpty &&
-          request.modality != SearchModality.image)
+          request.modality != SearchModality.image &&
+          request.modality != SearchModality.video)
         request.primaryQuery,
     ];
     final queries = rawCandidates

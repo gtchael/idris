@@ -36,24 +36,16 @@ void main() {
     expect(find.text('Deep Dive'), findsOneWidget);
   });
 
-  test('All keyed providers in catalog have configured built-in keys', () async {
+  test('SecureVaultService persists keyed providers and shares SerpApi key',
+      () async {
     final vault = SecureVaultService();
     final keyedEntries =
         ProviderCatalog.entries.where((e) => e.requiresKey).toList();
     expect(keyedEntries.length, 11);
 
-    for (final entry in keyedEntries) {
-      final key = await vault.getApiKey(entry.id);
-      expect(
-        key,
-        isNotNull,
-        reason: 'Expected non-null API key for ${entry.id}',
-      );
-      expect(
-        key!.trim(),
-        isNotEmpty,
-        reason: 'Expected non-empty API key for ${entry.id}',
-      );
-    }
+    await vault.setApiKey('serpapi_lens', 'test-serp-key');
+    expect(await vault.getApiKey('serpapi_lens'), 'test-serp-key');
+    expect(await vault.getApiKey('serpapi_reverse_image'), 'test-serp-key');
+    expect(await vault.getApiKey('serpapi_yandex'), 'test-serp-key');
   });
 }

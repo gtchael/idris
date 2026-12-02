@@ -220,9 +220,12 @@ class SearchOrchestrator {
                 (apiKeys['serpapi_yandex']?.isNotEmpty ?? false)));
 
     if (needsUrlRelay) {
+      final relayFileName = request.modality == SearchModality.video
+          ? 'video_keyframe.jpg'
+          : (request.artifact.fileName ?? 'query.jpg');
       final uploadedUrl = await imageRelay.uploadEphemeralImage(
         imageBytes: request.effectiveImageBytes!,
-        fileName: request.artifact.fileName ?? 'query.jpg',
+        fileName: relayFileName,
         imgbbApiKey: imgbbKey,
         cancelToken: cancelToken,
       );

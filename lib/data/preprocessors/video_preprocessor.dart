@@ -1,32 +1,21 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
-import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/utils/perceptual_hash.dart';
 import '../../domain/models/extracted_artifact.dart';
 import 'image_preprocessor.dart';
+import 'video_frame_extractor.dart';
 
-/// Extracts 4–6 evenly spaced keyframes from a video file using native platform
-/// decoders (`fc_native_video_thumbnail`), deduplicates near-identical frames
-/// with `pHash`, and runs on-device OCR on extracted keyframes.
+/// Extracts evenly spaced keyframes from a video file across Web (HTML5 `<video>`
+/// + `<canvas>`) and Native platforms (`fc_native_video_thumbnail` / `ffmpeg`),
+/// deduplicates near-identical frames with `pHash`, and runs on-device OCR.
 class VideoPreprocessor {
   final ImagePreprocessor _imagePreprocessor;
-  final FcNativeVideoThumbnail _thumbnailer = FcNativeVideoThumbnail();
 
   VideoPreprocessor(this._imagePreprocessor);
-
-  static const List<int> _candidateTimestampsMs = [
-    500,
-    2500,
-    5500,
-    9500,
-    15000,
-    22000,
-  ];
 
   Future<ExtractedArtifact> processVideo({
     required String? filePath,
@@ -37,9 +26,11 @@ class VideoPreprocessor {
     String? sha1Hex;
     int? fileSize = rawBytes?.length;
 
-    if (rawBytes != null) {
-      sha256Hex = sha256.convert(rawBytes).toString();
-      sha1Hex = sha1.convert(rawBytes).toString();
+    if (rawBytes != null && rawBytes.isNotEmpty) {
+      if (rawBytes.length <= 40 * 1024 * 1024) {
+        sha256Hex = sha256.convert(rawBytes).toString();
+        sha1Hex = sha1.convert(rawBytes).toString();
+      }
     } else if (!kIsWeb && filePath != null && File(filePath).existsSync()) {
       final stat = await File(filePath).stat();
       fileSize = stat.size;
@@ -50,85 +41,47 @@ class VideoPreprocessor {
       }
     }
 
+    final rawFrames = await extractPlatformVideoFrames(
+      filePath: filePath,
+      rawBytes: rawBytes,
+      fileName: fileName,
+    );
+
     final keyframes = <VideoKeyframe>[];
-    if (!kIsWeb && filePath != null && filePath.isNotEmpty) {
-      final seenHashes = <String>[];
-      int frameIdx = 0;
+    final seenHashes = <String>[];
+    int frameIdx = 0;
 
-      for (final tsMs in _candidateTimestampsMs) {
-        try {
-          final bytes = await _thumbnailer.saveThumbnailToBytes(
-            srcFile: filePath,
-            width: 640,
-            height: 360,
-            format: 'jpeg',
-            quality: 85,
-            at: FcVideoThumbnailTime(
-              tsMs,
-              FcVideoThumbnailTimeUnit.milliseconds,
-            ),
-          );
-          if (bytes == null || bytes.isEmpty) continue;
+    for (final rawFrame in rawFrames) {
+      final bytes = rawFrame.bytes;
+      if (bytes.isEmpty) continue;
 
-          final phash = PerceptualHash.computePHash(bytes);
-          if (phash != null) {
-            final isDuplicate = seenHashes.any(
-              (existing) => PerceptualHash.hammingDistance(existing, phash) <= 2,
-            );
-            if (isDuplicate && keyframes.isNotEmpty) {
-              continue;
-            }
-            seenHashes.add(phash);
-          }
-
-          String? ocr;
-          if (frameIdx < 3) {
-            ocr = await _imagePreprocessor.runOcrSafe(bytes: bytes);
-          }
-
-          keyframes.add(
-            VideoKeyframe(
-              index: frameIdx,
-              timestampMs: tsMs,
-              bytes: bytes,
-              perceptualHash: phash,
-              ocrText: ocr,
-              selected: frameIdx < 3, // Pre-select first 3 distinct frames
-            ),
-          );
-          frameIdx++;
-        } catch (_) {
-          // Safe fallback on platforms or codecs that don't support arbitrary seek
-          if (keyframes.isEmpty && tsMs == _candidateTimestampsMs.first) {
-            try {
-              final firstFrame = await _thumbnailer.saveThumbnailToBytes(
-                srcFile: filePath,
-                width: 640,
-                height: 360,
-                format: 'jpeg',
-                quality: 85,
-              );
-              if (firstFrame != null && firstFrame.isNotEmpty) {
-                final phash = PerceptualHash.computePHash(firstFrame);
-                final ocr = await _imagePreprocessor.runOcrSafe(
-                  bytes: firstFrame,
-                );
-                keyframes.add(
-                  VideoKeyframe(
-                    index: 0,
-                    timestampMs: 0,
-                    bytes: firstFrame,
-                    perceptualHash: phash,
-                    ocrText: ocr,
-                    selected: true,
-                  ),
-                );
-              }
-            } catch (_) {}
-          }
-          break;
+      final phash = PerceptualHash.computePHash(bytes);
+      if (phash != null) {
+        final isDuplicate = seenHashes.any(
+          (existing) => PerceptualHash.hammingDistance(existing, phash) <= 2,
+        );
+        if (isDuplicate && keyframes.isNotEmpty) {
+          continue;
         }
+        seenHashes.add(phash);
       }
+
+      String? ocr;
+      if (frameIdx < 3) {
+        ocr = await _imagePreprocessor.runOcrSafe(bytes: bytes);
+      }
+
+      keyframes.add(
+        VideoKeyframe(
+          index: frameIdx,
+          timestampMs: rawFrame.timestampMs,
+          bytes: bytes,
+          perceptualHash: phash,
+          ocrText: ocr,
+          selected: frameIdx < 3, // Pre-select first 3 distinct frames
+        ),
+      );
+      frameIdx++;
     }
 
     final combinedOcr = keyframes
@@ -138,11 +91,13 @@ class VideoPreprocessor {
         .toSet()
         .join(' | ');
 
+    final resolvedName =
+        fileName ?? (filePath != null ? p.basename(filePath) : 'video.mp4');
+
     return ExtractedArtifact(
       primaryFilePath: filePath,
       primaryBytes: keyframes.isNotEmpty ? keyframes.first.bytes : null,
-      fileName:
-          fileName ?? (filePath != null ? p.basename(filePath) : 'video.mp4'),
+      fileName: resolvedName,
       mimeType: 'video/mp4',
       fileSizeBytes: fileSize,
       sha256Hex: sha256Hex,
