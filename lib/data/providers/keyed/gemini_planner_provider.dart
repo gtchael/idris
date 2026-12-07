@@ -26,6 +26,10 @@ class VisualIdentificationResult {
   final List<String> verificationQueries;
   final List<String> clueTokens;
   final List<String> followUpSuggestions;
+  final bool hasInputConflict;
+  final String? conflictSummary;
+  final String? fileEntitySummary;
+  final String? textQuerySummary;
 
   const VisualIdentificationResult({
     required this.detectedIntent,
@@ -37,6 +41,10 @@ class VisualIdentificationResult {
     this.verificationQueries = const [],
     this.clueTokens = const [],
     this.followUpSuggestions = const [],
+    this.hasInputConflict = false,
+    this.conflictSummary,
+    this.fileEntitySummary,
+    this.textQuerySummary,
   });
 }
 
@@ -471,6 +479,9 @@ CRITICAL ACCURACY RULES:
 3. If the live reverse-image hits clearly confirm the exact movie/show/subject, strongly prefer the evidence-backed title.
 4. If reverse-image hits are noisy or off-target (common for cropped/dark/mid-scene frames), rely on your direct visual recognition of the actors, scene, or object — but NEVER fabricate a random title if you are unsure; lower confidence and list the top plausible candidates.
 5. For movies/TV shows/anime/games, put the CLEAN canonical title in "candidates[i].name" (e.g. "Interstellar", "Breaking Bad", "Spirited Away") WITHOUT "(2014)" or "— Film" so database lookups on TMDB and Wikipedia succeed cleanly.
+6. CROSS-MODAL CONFLICT CHECK: If a "User note" is provided below, compare what the user typed against what is ACTUALLY shown in the picture/video frame:
+   - If the user note is just a generic question/request (e.g. "what movie is this?", "find the source", "who is this?") OR accurately describes/relates to the picture, set "has_input_conflict": false.
+   - If the user note asks about or describes a DIFFERENT subject/movie/song/topic than what is actually shown in the picture/video frame, set "has_input_conflict": true, clearly describe the mismatch in "conflict_summary", put what the picture actually shows in "file_entity_summary", and put what the text asked about in "text_query_summary". NEVER fabricate a fake hybrid combining two unrelated subjects — accurately identify the actual picture in "direct_answer" and "candidates".
 
 ${userPrompt != null && userPrompt.trim().isNotEmpty ? 'User note: "${userPrompt.trim()}"\n' : ''}${ocrText != null && ocrText.trim().isNotEmpty ? 'On-device OCR text lifted from image: "${ocrText.trim()}"\n' : ''}Detected reverse-image entities/tags/labels: $entitiesBlock
 
@@ -484,6 +495,10 @@ Output ONLY valid JSON:
   "direct_answer": "Exact identification (e.g. 'Interstellar (2014) · Film' or 'Breaking Bad · TV Series' or exact subject name)",
   "explanation": "1 to 2 sentences explaining the visual cues and/or reverse-image evidence that confirm this match",
   "confidence": 0.0 to 1.0,
+  "has_input_conflict": true | false,
+  "conflict_summary": "If has_input_conflict is true, 1 concise sentence explaining how the attached media differs from the typed text; otherwise empty string",
+  "file_entity_summary": "Short label of what the attached image/video actually depicts",
+  "text_query_summary": "Short label of what the user's typed note asked for (or empty string if none)",
   "candidates": [
     {
       "name": "Clean canonical title or entity name for TMDB/Wikipedia lookup",
@@ -539,6 +554,10 @@ Output ONLY valid JSON:
       }
     }
 
+    final conflictSummaryRaw = (parsed['conflict_summary'] as String? ?? '').trim();
+    final fileEntityRaw = (parsed['file_entity_summary'] as String? ?? '').trim();
+    final textQueryRaw = (parsed['text_query_summary'] as String? ?? '').trim();
+
     return VisualIdentificationResult(
       detectedIntent: (parsed['detected_intent'] as String? ?? 'general_memory').trim(),
       subjectSummary: (parsed['subject_summary'] as String? ?? '').trim(),
@@ -560,6 +579,10 @@ Output ONLY valid JSON:
               .where((s) => s.trim().isNotEmpty)
               .take(3)
               .toList(),
+      hasInputConflict: (parsed['has_input_conflict'] as bool?) ?? false,
+      conflictSummary: conflictSummaryRaw.isEmpty ? null : conflictSummaryRaw,
+      fileEntitySummary: fileEntityRaw.isEmpty ? null : fileEntityRaw,
+      textQuerySummary: textQueryRaw.isEmpty ? null : textQueryRaw,
     );
   }
 

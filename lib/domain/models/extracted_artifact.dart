@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'agent_report.dart';
+import 'search_modality.dart';
 
 /// Single extracted video keyframe for visual inspection & batch reverse search.
 class VideoKeyframe {
@@ -327,6 +328,61 @@ class ExtractedArtifact {
       documentMetadata != null ||
       audioMetadata != null;
 
+  /// Infers the file modality of the currently attached artifact, if any.
+  SearchModality? get inferredFileModality {
+    if (!hasAnyAttachment) return null;
+    if (audioMetadata != null ||
+        (mimeType?.toLowerCase().startsWith('audio/') ?? false)) {
+      return SearchModality.audio;
+    }
+    if (keyframes.isNotEmpty ||
+        (mimeType?.toLowerCase().startsWith('video/') ?? false)) {
+      return SearchModality.video;
+    }
+    if (documentMetadata != null) {
+      final lower = (fileName ?? primaryFilePath ?? '').toLowerCase();
+      if (lower.endsWith('.pdf') || (mimeType?.toLowerCase().contains('pdf') ?? false)) {
+        return SearchModality.pdf;
+      }
+      return SearchModality.document;
+    }
+    if (primaryBytes != null ||
+        (mimeType?.toLowerCase().startsWith('image/') ?? false)) {
+      return SearchModality.image;
+    }
+    final lower = (fileName ?? primaryFilePath ?? '').toLowerCase();
+    if (lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.mkv')) {
+      return SearchModality.video;
+    }
+    if (lower.endsWith('.mp3') ||
+        lower.endsWith('.wav') ||
+        lower.endsWith('.m4a') ||
+        lower.endsWith('.flac') ||
+        lower.endsWith('.ogg')) {
+      return SearchModality.audio;
+    }
+    if (lower.endsWith('.pdf')) return SearchModality.pdf;
+    if (lower.endsWith('.docx') ||
+        lower.endsWith('.txt') ||
+        lower.endsWith('.md')) {
+      return SearchModality.document;
+    }
+    return SearchModality.image;
+  }
+
+  /// Strips query-derived fields ([searchPlan], [textOsint]) so a new search
+  /// prompt never reuses the previous prompt's search plan or results.
+  ExtractedArtifact resetDerivedAnalysis({bool clearRelayedUrl = false}) {
+    return copyWith(
+      clearSearchPlan: true,
+      clearTextOsint: true,
+      clearRelayedImageUrl: clearRelayedUrl,
+    );
+  }
+
   ExtractedArtifact copyWith({
     String? primaryFilePath,
     Uint8List? primaryBytes,
@@ -342,8 +398,11 @@ class ExtractedArtifact {
     DocumentMetadata? documentMetadata,
     AudioClipMetadata? audioMetadata,
     TextOsintMetadata? textOsint,
+    bool clearTextOsint = false,
     DescriptionSearchPlan? searchPlan,
+    bool clearSearchPlan = false,
     String? relayedImageUrl,
+    bool clearRelayedImageUrl = false,
   }) {
     return ExtractedArtifact(
       primaryFilePath: primaryFilePath ?? this.primaryFilePath,
@@ -359,9 +418,11 @@ class ExtractedArtifact {
       keyframes: keyframes ?? this.keyframes,
       documentMetadata: documentMetadata ?? this.documentMetadata,
       audioMetadata: audioMetadata ?? this.audioMetadata,
-      textOsint: textOsint ?? this.textOsint,
-      searchPlan: searchPlan ?? this.searchPlan,
-      relayedImageUrl: relayedImageUrl ?? this.relayedImageUrl,
+      textOsint: clearTextOsint ? null : (textOsint ?? this.textOsint),
+      searchPlan: clearSearchPlan ? null : (searchPlan ?? this.searchPlan),
+      relayedImageUrl: clearRelayedImageUrl
+          ? null
+          : (relayedImageUrl ?? this.relayedImageUrl),
     );
   }
 

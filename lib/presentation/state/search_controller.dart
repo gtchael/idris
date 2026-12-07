@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/utils/cross_modal_conflict.dart';
 import '../../domain/models/extracted_artifact.dart';
 import '../../domain/models/fused_result.dart';
 import '../../domain/models/search_modality.dart';
@@ -103,6 +104,12 @@ class SearchWorkspaceState {
     }
   }
 
+  CrossModalConflictResult get preSearchConflict =>
+      CrossModalConflictAnalyzer.analyzePreSearch(
+        artifact: artifact,
+        rawQuery: rawQuery,
+      );
+
   SearchWorkspaceState copyWith({
     SearchModality? modality,
     SearchDepth? depth,
@@ -114,6 +121,7 @@ class SearchWorkspaceState {
     bool? isSearching,
     bool? isRecordingAudio,
     SearchSession? activeSession,
+    bool clearActiveSession = false,
     SmartResultTab? selectedTab,
     String? selectedEngineId,
     bool clearSelectedEngine = false,
@@ -131,7 +139,8 @@ class SearchWorkspaceState {
       isPreprocessing: isPreprocessing ?? this.isPreprocessing,
       isSearching: isSearching ?? this.isSearching,
       isRecordingAudio: isRecordingAudio ?? this.isRecordingAudio,
-      activeSession: activeSession ?? this.activeSession,
+      activeSession:
+          clearActiveSession ? null : (activeSession ?? this.activeSession),
       selectedTab: selectedTab ?? this.selectedTab,
       selectedEngineId: clearSelectedEngine
           ? null
@@ -146,6 +155,7 @@ class SearchController extends Notifier<SearchWorkspaceState> {
   final ImagePicker _imagePicker = ImagePicker();
   CancelToken? _activeCancelToken;
   StreamSubscription<SearchSession>? _searchSub;
+  String? _activeSearchId;
 
   @override
   SearchWorkspaceState build() {
@@ -156,8 +166,41 @@ class SearchController extends Notifier<SearchWorkspaceState> {
     return const SearchWorkspaceState();
   }
 
+  static bool _isFileModality(SearchModality m) =>
+      m == SearchModality.image ||
+      m == SearchModality.video ||
+      m == SearchModality.audio ||
+      m == SearchModality.pdf ||
+      m == SearchModality.document;
+
+  static bool _areCompatibleFileModalities(
+    SearchModality attached,
+    SearchModality target,
+  ) {
+    if (attached == target) return true;
+    final docGroup = {SearchModality.pdf, SearchModality.document};
+    return docGroup.contains(attached) && docGroup.contains(target);
+  }
+
   void setModality(SearchModality modality) {
-    state = state.copyWith(modality: modality, clearStatusBanner: true);
+    final attachedMod = state.artifact.inferredFileModality;
+    if (attachedMod != null &&
+        _isFileModality(modality) &&
+        !_areCompatibleFileModalities(attachedMod, modality)) {
+      state = state.copyWith(
+        modality: modality,
+        clearArtifact: true,
+        clearActiveSession: true,
+        statusBanner:
+            'Cleared previous ${attachedMod.pillLabel} attachment when switching to ${modality.pillLabel} mode.',
+      );
+      return;
+    }
+    state = state.copyWith(
+      modality: modality,
+      artifact: state.artifact.resetDerivedAnalysis(),
+      clearStatusBanner: true,
+    );
   }
 
   void setDepth(SearchDepth depth) {
@@ -173,16 +216,47 @@ class SearchController extends Notifier<SearchWorkspaceState> {
       modality: SearchModality.description,
       rawQuery: query,
       useAgent: true,
-      artifact: state.artifact.hasAnyAttachment
-          ? state.artifact
-          : const ExtractedArtifact(),
+      clearArtifact: true,
+      clearActiveSession: true,
+      clearStatusBanner: true,
+    );
+    return executeSearch(bypassCache: true);
+  }
+
+  /// Resolves a file-vs-text conflict by clearing the conflicting text prompt
+  /// and searching strictly using the attached file.
+  Future<bool> searchFileOnly() async {
+    if (!state.artifact.hasAnyAttachment) return false;
+    final fileMod = state.artifact.inferredFileModality ?? state.modality;
+    state = state.copyWith(
+      modality: fileMod,
+      rawQuery: '',
+      artifact: state.artifact.resetDerivedAnalysis(),
+      clearActiveSession: true,
+      clearStatusBanner: true,
+    );
+    return executeSearch(bypassCache: true);
+  }
+
+  /// Resolves a file-vs-text conflict by removing the attached file and
+  /// searching strictly using the typed text prompt.
+  Future<bool> searchTextOnly() async {
+    if (state.rawQuery.trim().isEmpty) return false;
+    state = state.copyWith(
+      modality: SearchModality.description,
+      clearArtifact: true,
+      clearActiveSession: true,
       clearStatusBanner: true,
     );
     return executeSearch(bypassCache: true);
   }
 
   void setRawQuery(String query) {
-    state = state.copyWith(rawQuery: query, clearStatusBanner: true);
+    state = state.copyWith(
+      rawQuery: query,
+      artifact: state.artifact.resetDerivedAnalysis(),
+      clearStatusBanner: true,
+    );
   }
 
   void setResultTab(SmartResultTab tab, {String? engineId}) {
@@ -473,17 +547,32 @@ class SearchController extends Notifier<SearchWorkspaceState> {
     final cancelToken = CancelToken();
     _activeCancelToken = cancelToken;
 
+    // Always strip derived searchPlan / textOsint from any prior search so a new
+    // prompt never reuses the previous prompt's plan or results.
+    final freshArtifact = state.artifact.resetDerivedAnalysis();
+    final attachedMod = freshArtifact.inferredFileModality;
+    final effectiveModality =
+        attachedMod != null &&
+                (state.modality == SearchModality.description ||
+                    state.modality == SearchModality.exactText)
+            ? attachedMod
+            : state.modality;
+
     final request = SearchRequest(
       id: const Uuid().v4(),
-      modality: state.modality,
+      modality: effectiveModality,
       depth: state.depth,
       rawQuery: state.rawQuery,
-      artifact: state.artifact,
+      artifact: freshArtifact,
       createdAt: DateTime.now(),
       useAgent: state.useAgent,
     );
+    _activeSearchId = request.id;
 
     state = state.copyWith(
+      modality: effectiveModality,
+      artifact: freshArtifact,
+      clearActiveSession: true,
       isSearching: true,
       selectedTab: SmartResultTab.allRanked,
       clearSelectedEngine: true,
@@ -498,9 +587,21 @@ class SearchController extends Notifier<SearchWorkspaceState> {
 
     _searchSub = stream.listen(
       (session) {
+        if (_activeSearchId != request.id) return;
+        // Preserve relayedImageUrl for Web Handoff without leaking stale
+        // searchPlan / textOsint into future prompts.
+        final relayedUrl = session.request.artifact.relayedImageUrl;
+        final syncedArtifact = (relayedUrl != null &&
+                relayedUrl.isNotEmpty &&
+                state.artifact.hasAnyAttachment &&
+                state.artifact.perceptualHash ==
+                    session.request.artifact.perceptualHash)
+            ? state.artifact.copyWith(relayedImageUrl: relayedUrl)
+            : state.artifact;
+
         state = state.copyWith(
           activeSession: session,
-          artifact: session.request.artifact,
+          artifact: syncedArtifact,
           isSearching: !session.isComplete,
         );
         if (session.isComplete) {
@@ -508,12 +609,14 @@ class SearchController extends Notifier<SearchWorkspaceState> {
         }
       },
       onError: (Object err) {
+        if (_activeSearchId != request.id) return;
         state = state.copyWith(
           isSearching: false,
           statusBanner: 'Search interrupted: $err',
         );
       },
       onDone: () {
+        if (_activeSearchId != request.id) return;
         state = state.copyWith(isSearching: false);
       },
     );

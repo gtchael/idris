@@ -479,6 +479,103 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                 ),
               ],
             ),
+            if (ws.preSearchConflict.hasConflict) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.warmAmber
+                      .withValues(alpha: isDark ? 0.16 : 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: AppColors.warmAmber,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'File & Text Mismatch Detected',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: isDark
+                                  ? AppColors.warmAmber
+                                  : const Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      ws.preSearchConflict.reason ??
+                          'Your attached file and typed prompt appear to refer to different subjects.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.35,
+                        color: textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        GestureDetector(
+                          onTap: () => ctrl.searchFileOnly(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.royalPurple,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Text(
+                              'Search File Only',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => ctrl.searchTextOnly(),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cardColor,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              'Search Text Only',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (ws.statusBanner != null) ...[
               const SizedBox(height: 10),
               Container(
@@ -892,6 +989,12 @@ class _SearchHomeScreenState extends ConsumerState<SearchHomeScreen> {
                 AgentVerdictCard(
                   report: session.agentReport!,
                   onRunFollowUp: ctrl.runAgentFollowUp,
+                  onSearchFileOnly: ws.artifact.hasAnyAttachment
+                      ? ctrl.searchFileOnly
+                      : null,
+                  onSearchTextOnly: ws.rawQuery.trim().isNotEmpty
+                      ? ctrl.searchTextOnly
+                      : null,
                 ),
               ],
               const SizedBox(height: 16),

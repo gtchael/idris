@@ -11,11 +11,15 @@ import '../../domain/models/agent_report.dart';
 class AgentVerdictCard extends StatefulWidget {
   final AgentReport report;
   final ValueChanged<String>? onRunFollowUp;
+  final VoidCallback? onSearchFileOnly;
+  final VoidCallback? onSearchTextOnly;
 
   const AgentVerdictCard({
     super.key,
     required this.report,
     this.onRunFollowUp,
+    this.onSearchFileOnly,
+    this.onSearchTextOnly,
   });
 
   @override
@@ -134,6 +138,126 @@ class _AgentVerdictCardState extends State<AgentVerdictCard> {
                 ),
             ],
           ),
+
+          if (r.hasInputConflict) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.warmAmber.withValues(alpha: isDark ? 0.16 : 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: AppColors.warmAmber,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'INPUT MISMATCH: FILE VS. TEXT PROMPT',
+                          style: AppTypography.mono(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.warmAmber,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (r.conflictSummary != null &&
+                      r.conflictSummary!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      r.conflictSummary!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        fontWeight: FontWeight.w600,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ],
+                  if (r.fileEntitySummary != null &&
+                      r.fileEntitySummary!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      'Attached file: ${r.fileEntitySummary}',
+                      style: TextStyle(fontSize: 11.5, color: textSecondary),
+                    ),
+                  ],
+                  if (r.textQuerySummary != null &&
+                      r.textQuerySummary!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Typed text: "${r.textQuerySummary}"',
+                      style: TextStyle(fontSize: 11.5, color: textSecondary),
+                    ),
+                  ],
+                  if (widget.onSearchFileOnly != null ||
+                      widget.onSearchTextOnly != null) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (widget.onSearchFileOnly != null)
+                          GestureDetector(
+                            onTap: widget.onSearchFileOnly,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.royalPurple,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: const Text(
+                                'Search File Only',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (widget.onSearchTextOnly != null)
+                          GestureDetector(
+                            onTap: widget.onSearchTextOnly,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Text(
+                                'Search Text Only',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
 
           if (r.statusMessage != null && r.isThinking) ...[
             const SizedBox(height: 10),

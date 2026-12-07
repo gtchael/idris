@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../core/utils/cross_modal_conflict.dart';
 import '../../domain/models/agent_report.dart';
 import '../../domain/models/extracted_artifact.dart';
 import '../../domain/models/fused_result.dart';
@@ -169,14 +170,48 @@ class SearchAgentEngine {
         candidates: vision.candidates,
       );
 
+      final aiConflict = vision.hasInputConflict;
+      final fallbackConflict = !aiConflict && request.rawQuery.trim().isNotEmpty
+          ? CrossModalConflictAnalyzer.analyzeIdentifiedSubjectAgainstText(
+              fileModality: request.artifact.inferredFileModality ?? request.modality,
+              identifiedFileSubject: vision.directAnswer.isNotEmpty
+                  ? vision.directAnswer
+                  : (candidateNames.isNotEmpty ? candidateNames.first : vision.subjectSummary),
+              fileEvidenceLabels: [
+                ...candidateNames,
+                ...vision.clueTokens,
+                ...visualEntities,
+              ],
+              rawQuery: request.rawQuery,
+            )
+          : CrossModalConflictResult.none;
+
+      final hasConflict = aiConflict || fallbackConflict.hasConflict;
+      final conflictSummary = aiConflict
+          ? (vision.conflictSummary ??
+              'The attached ${request.modality.pillLabel} (${vision.directAnswer}) does not match your typed prompt ("${request.rawQuery.trim()}").')
+          : fallbackConflict.reason;
+      final fileEntitySummary = aiConflict
+          ? (vision.fileEntitySummary ??
+              '${request.modality.pillLabel}: ${vision.directAnswer.isNotEmpty ? vision.directAnswer : vision.subjectSummary}')
+          : fallbackConflict.fileSummary;
+      final textQuerySummary = aiConflict
+          ? (vision.textQuerySummary ?? request.rawQuery.trim())
+          : fallbackConflict.textSummary;
+
       final steps = [
         ...current.traceSteps,
         AgentTraceStep(
           stage: 'hypothesizing',
-          title: 'Cross-checked picture with Gemini Vision + reverse-image hits',
-          detail: vision.subjectSummary.isNotEmpty
-              ? vision.subjectSummary
-              : 'Identified ${vision.directAnswer} using visual inspection and ${stageOneResults.length} web matches.',
+          title: hasConflict
+              ? 'Detected file-vs-text mismatch during Gemini Vision inspection'
+              : 'Cross-checked picture with Gemini Vision + reverse-image hits',
+          detail: hasConflict
+              ? (conflictSummary ??
+                  'Attached media depicts ${vision.directAnswer}, which differs from the typed prompt.')
+              : (vision.subjectSummary.isNotEmpty
+                  ? vision.subjectSummary
+                  : 'Identified ${vision.directAnswer} using visual inspection and ${stageOneResults.length} web matches.'),
           queries: queries,
           durationMs: sw.elapsedMilliseconds,
         ),
@@ -196,6 +231,10 @@ class SearchAgentEngine {
         traceSteps: steps,
         followUpSuggestions: vision.followUpSuggestions,
         totalRounds: 2,
+        hasInputConflict: hasConflict,
+        conflictSummary: conflictSummary,
+        fileEntitySummary: fileEntitySummary,
+        textQuerySummary: textQuerySummary,
         statusMessage: queries.isNotEmpty
             ? 'Stage 2: Verifying "${queries.first}" on TMDB, Wikipedia & Web…'
             : 'Finalizing visual verdict…',
@@ -206,6 +245,15 @@ class SearchAgentEngine {
 
     // Offline / keyless fallback: use Stage 1 consensus entities & tags
     if (visualEntities.isNotEmpty) {
+      final offlineConflict = request.rawQuery.trim().isNotEmpty
+          ? CrossModalConflictAnalyzer.analyzeIdentifiedSubjectAgainstText(
+              fileModality: request.artifact.inferredFileModality ?? request.modality,
+              identifiedFileSubject: visualEntities.first,
+              fileEvidenceLabels: visualEntities,
+              rawQuery: request.rawQuery,
+            )
+          : CrossModalConflictResult.none;
+
       final fallbackCandidates = visualEntities.take(3).map((name) {
         return AgentCandidateHypothesis(
           name: name,
@@ -234,8 +282,13 @@ class SearchAgentEngine {
         ...current.traceSteps,
         AgentTraceStep(
           stage: 'hypothesizing',
-          title: 'Extracted visual entity labels from reverse-image hits',
-          detail: 'Top detected entities: ${visualEntities.take(4).join(', ')}.',
+          title: offlineConflict.hasConflict
+              ? 'Detected visual-vs-text mismatch from Stage 1 entities'
+              : 'Extracted visual entity labels from reverse-image hits',
+          detail: offlineConflict.hasConflict
+              ? (offlineConflict.reason ??
+                  'Top detected entity (${visualEntities.first}) differs from typed text.')
+              : 'Top detected entities: ${visualEntities.take(4).join(', ')}.',
           queries: visualEntities.take(3).toList(),
           durationMs: sw.elapsedMilliseconds,
         ),
@@ -246,6 +299,10 @@ class SearchAgentEngine {
         candidates: fallbackCandidates,
         traceSteps: steps,
         totalRounds: 2,
+        hasInputConflict: offlineConflict.hasConflict,
+        conflictSummary: offlineConflict.reason,
+        fileEntitySummary: offlineConflict.fileSummary,
+        textQuerySummary: offlineConflict.textSummary,
         statusMessage:
             'Stage 2: Verifying "${visualEntities.first}" on TMDB & Wikipedia…',
       );
@@ -578,9 +635,47 @@ class SearchAgentEngine {
     required int totalRounds,
     required String? geminiApiKey,
     required bool geminiEnabled,
+    CrossModalConflictResult? inputConflict,
     CancelToken? cancelToken,
   }) async {
     final sw = Stopwatch()..start();
+
+    // Also detect post-search audio/document conflicts (e.g. AudD identified a
+    // real song inside the attached MP3 that differs from the user's typed text)
+    CrossModalConflictResult effectiveConflict =
+        inputConflict ?? CrossModalConflictResult.none;
+    if (!effectiveConflict.hasConflict &&
+        request.artifact.hasAnyAttachment &&
+        request.rawQuery.trim().isNotEmpty) {
+      final auddHits = fusedResults
+          .where((r) => r.matchedByProviders.contains('audd'))
+          .toList();
+      if (auddHits.isNotEmpty) {
+        final topAudio = auddHits.first;
+        effectiveConflict =
+            CrossModalConflictAnalyzer.analyzeIdentifiedSubjectAgainstText(
+          fileModality: SearchModality.audio,
+          identifiedFileSubject: topAudio.title,
+          fileEvidenceLabels: [
+            topAudio.title,
+            if (topAudio.authorOrCreator != null) topAudio.authorOrCreator!,
+            topAudio.snippet,
+          ],
+          rawQuery: request.rawQuery,
+        );
+      }
+    }
+
+    final hasConflict = current.hasInputConflict || effectiveConflict.hasConflict;
+    final conflictSummary = effectiveConflict.hasConflict
+        ? effectiveConflict.reason
+        : current.conflictSummary;
+    final fileSummary = effectiveConflict.hasConflict
+        ? effectiveConflict.fileSummary
+        : current.fileEntitySummary;
+    final textSummary = effectiveConflict.hasConflict
+        ? effectiveConflict.textSummary
+        : current.textQuerySummary;
 
     if (geminiEnabled &&
         geminiApiKey != null &&
@@ -626,6 +721,10 @@ class SearchAgentEngine {
           totalRounds: totalRounds,
           isThinking: false,
           clearStatusMessage: true,
+          hasInputConflict: hasConflict,
+          conflictSummary: conflictSummary,
+          fileEntitySummary: fileSummary,
+          textQuerySummary: textSummary,
         );
       }
     }
@@ -689,6 +788,10 @@ class SearchAgentEngine {
       totalRounds: totalRounds,
       isThinking: false,
       clearStatusMessage: true,
+      hasInputConflict: hasConflict,
+      conflictSummary: conflictSummary,
+      fileEntitySummary: fileSummary,
+      textQuerySummary: textSummary,
     );
   }
 

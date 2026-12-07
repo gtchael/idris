@@ -6,6 +6,7 @@ import '../../core/network/dio_client.dart';
 import '../../core/network/image_relay_service.dart';
 import '../../core/storage/local_history_db.dart';
 import '../../core/storage/secure_vault_service.dart';
+import '../../core/utils/cross_modal_conflict.dart';
 import '../../domain/interfaces/search_provider.dart';
 import '../../domain/models/agent_report.dart';
 import '../../domain/models/extracted_artifact.dart';
@@ -98,7 +99,11 @@ class SearchOrchestrator {
       }
     }
 
-    var request = initialRequest;
+    // Always start with clean query-derived analysis so a new prompt never
+    // reuses a previous search's searchPlan or textOsint.
+    var request = initialRequest.copyWith(
+      artifact: initialRequest.artifact.resetDerivedAnalysis(),
+    );
 
     // Load vault keys & toggles
     final allIds = registry.allProviders.map((p) => p.id).toList();
@@ -112,22 +117,34 @@ class SearchOrchestrator {
     final hasGeminiKey =
         geminiEnabled && geminiKey != null && geminiKey.trim().isNotEmpty;
 
+    final trimmedQuery = request.rawQuery.trim();
+    final preConflict = CrossModalConflictAnalyzer.analyzePreSearch(
+      artifact: request.artifact,
+      rawQuery: trimmedQuery,
+    );
+
+    final attachedModality = request.artifact.inferredFileModality;
     final isVisualSearch = (request.modality == SearchModality.image ||
-            request.modality == SearchModality.video) &&
+            request.modality == SearchModality.video ||
+            attachedModality == SearchModality.image ||
+            attachedModality == SearchModality.video) &&
         (request.effectiveImageBytes != null ||
             request.effectiveImageUrl != null);
     final shouldRunVisualAgent = request.useAgent && isVisualSearch;
 
-    final trimmedQuery = request.rawQuery.trim();
     final looksLikeIdentifierOrUrl = trimmedQuery.startsWith('http://') ||
         trimmedQuery.startsWith('https://') ||
         RegExp(r'^10\.\d{4,9}/\S+$').hasMatch(trimmedQuery);
+    final hasNonVisualFileWithText = !shouldRunVisualAgent &&
+        request.artifact.hasAnyAttachment &&
+        trimmedQuery.isNotEmpty;
     final shouldRunAgent = !shouldRunVisualAgent &&
         request.useAgent &&
-        trimmedQuery.isNotEmpty &&
-        !looksLikeIdentifierOrUrl &&
-        (request.modality == SearchModality.description ||
-            trimmedQuery.split(RegExp(r'\s+')).length >= 4);
+        ((trimmedQuery.isNotEmpty &&
+                !looksLikeIdentifierOrUrl &&
+                (request.modality == SearchModality.description ||
+                    trimmedQuery.split(RegExp(r'\s+')).length >= 4)) ||
+            hasNonVisualFileWithText);
 
     AgentReport? agentReport;
     if (shouldRunVisualAgent) {
@@ -135,6 +152,14 @@ class SearchOrchestrator {
         rawQuery: trimmedQuery,
         willUseGemini: hasGeminiKey,
       );
+      if (preConflict.hasConflict) {
+        agentReport = agentReport.copyWith(
+          hasInputConflict: true,
+          conflictSummary: preConflict.reason,
+          fileEntitySummary: preConflict.fileSummary,
+          textQuerySummary: preConflict.textSummary,
+        );
+      }
       yield SearchSession(
         id: request.id,
         request: request,
@@ -150,6 +175,14 @@ class SearchOrchestrator {
         rawQuery: trimmedQuery,
         willUseGemini: hasGeminiKey,
       );
+      if (preConflict.hasConflict) {
+        agentReport = agentReport.copyWith(
+          hasInputConflict: true,
+          conflictSummary: preConflict.reason,
+          fileEntitySummary: preConflict.fileSummary,
+          textQuerySummary: preConflict.textSummary,
+        );
+      }
       yield SearchSession(
         id: request.id,
         request: request,
@@ -160,13 +193,32 @@ class SearchOrchestrator {
         totalLatencyMs: totalWatch.elapsedMilliseconds,
         createdAt: request.createdAt,
       );
+    } else if (preConflict.hasConflict) {
+      agentReport = AgentReport(
+        usedAiAgent: false,
+        agentEngine: 'Idris Cross-Modal Conflict Guard',
+        understoodIntent:
+            'Detected a mismatch between your attached file and typed prompt.',
+        hasInputConflict: true,
+        conflictSummary: preConflict.reason,
+        fileEntitySummary: preConflict.fileSummary,
+        textQuerySummary: preConflict.textSummary,
+      );
     }
 
     // 2. Pre-search query deconstruction / OSINT enrichment
+    // If a non-visual file (PDF/Doc/Audio) conflicts with the typed text, plan
+    // around the file's actual title/metadata rather than mixing unrelated text.
+    final planningQuery = (preConflict.hasConflict &&
+            request.artifact.documentMetadata?.title != null &&
+            request.artifact.documentMetadata!.title!.trim().isNotEmpty)
+        ? request.artifact.documentMetadata!.title!.trim()
+        : trimmedQuery;
+
     if (shouldRunAgent && request.artifact.searchPlan == null) {
       final planWatch = Stopwatch()..start();
       final plan = await descriptionPlanner.buildPlan(
-        trimmedQuery,
+        planningQuery,
         geminiApiKey: geminiKey,
         geminiEnabled: geminiEnabled,
         extraContext: SearchAgentEngine.buildExtraContext(request),
@@ -635,6 +687,7 @@ class SearchOrchestrator {
           totalRounds: totalRounds,
           geminiApiKey: geminiKey,
           geminiEnabled: geminiEnabled,
+          inputConflict: preConflict,
           cancelToken: cancelToken,
         );
 

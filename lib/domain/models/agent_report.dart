@@ -107,6 +107,10 @@ class AgentReport {
   final int totalRounds;
   final bool isThinking;
   final String? statusMessage;
+  final bool hasInputConflict;
+  final String? conflictSummary;
+  final String? fileEntitySummary;
+  final String? textQuerySummary;
 
   const AgentReport({
     required this.usedAiAgent,
@@ -123,6 +127,10 @@ class AgentReport {
     this.totalRounds = 1,
     this.isThinking = false,
     this.statusMessage,
+    this.hasInputConflict = false,
+    this.conflictSummary,
+    this.fileEntitySummary,
+    this.textQuerySummary,
   });
 
   AgentReport copyWith({
@@ -141,6 +149,10 @@ class AgentReport {
     bool? isThinking,
     String? statusMessage,
     bool clearStatusMessage = false,
+    bool? hasInputConflict,
+    String? conflictSummary,
+    String? fileEntitySummary,
+    String? textQuerySummary,
   }) {
     return AgentReport(
       usedAiAgent: usedAiAgent ?? this.usedAiAgent,
@@ -158,6 +170,10 @@ class AgentReport {
       isThinking: isThinking ?? this.isThinking,
       statusMessage:
           clearStatusMessage ? null : (statusMessage ?? this.statusMessage),
+      hasInputConflict: hasInputConflict ?? this.hasInputConflict,
+      conflictSummary: conflictSummary ?? this.conflictSummary,
+      fileEntitySummary: fileEntitySummary ?? this.fileEntitySummary,
+      textQuerySummary: textQuerySummary ?? this.textQuerySummary,
     );
   }
 
@@ -176,6 +192,10 @@ class AgentReport {
         'totalRounds': totalRounds,
         'isThinking': isThinking,
         'statusMessage': statusMessage,
+        'hasInputConflict': hasInputConflict,
+        'conflictSummary': conflictSummary,
+        'fileEntitySummary': fileEntitySummary,
+        'textQuerySummary': textQuerySummary,
       };
 
   factory AgentReport.fromJson(Map<String, dynamic> json) {
@@ -208,6 +228,10 @@ class AgentReport {
       totalRounds: (json['totalRounds'] as int?) ?? 1,
       isThinking: (json['isThinking'] as bool?) ?? false,
       statusMessage: json['statusMessage'] as String?,
+      hasInputConflict: (json['hasInputConflict'] as bool?) ?? false,
+      conflictSummary: json['conflictSummary'] as String?,
+      fileEntitySummary: json['fileEntitySummary'] as String?,
+      textQuerySummary: json['textQuerySummary'] as String?,
     );
   }
 }

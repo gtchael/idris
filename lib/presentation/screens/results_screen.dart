@@ -329,6 +329,12 @@ class ResultsScreen extends ConsumerWidget {
                   AgentVerdictCard(
                     report: session.agentReport!,
                     onRunFollowUp: ctrl.runAgentFollowUp,
+                    onSearchFileOnly: ws.artifact.hasAnyAttachment
+                        ? ctrl.searchFileOnly
+                        : null,
+                    onSearchTextOnly: ws.rawQuery.trim().isNotEmpty
+                        ? ctrl.searchTextOnly
+                        : null,
                   ),
                 ],
                 const SizedBox(height: 14),
